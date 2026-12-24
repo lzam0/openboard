@@ -37,6 +37,7 @@ struct IndexedTask {
     notes: String,
     labels: Vec<String>,
     module: Option<String>,
+    cycle: Option<String>,
     attachments: Vec<String>,
 }
 
@@ -111,6 +112,10 @@ impl IndexedProject {
         let modules = db::modules(conn, Some(&project.id))?;
         let module_names: HashMap<_, _> =
             modules.iter().map(|module| (module.id.as_str(), module.name.to_lowercase())).collect();
+        let cycle_names: HashMap<_, _> = db::cycles(conn, Some(&project.id))?
+            .into_iter()
+            .map(|cycle| (cycle.id, cycle.name.to_lowercase()))
+            .collect();
         let tasks = db::tasks_in_project(conn, &project.id)?
             .into_iter()
             .map(|task| IndexedTask {
@@ -119,6 +124,7 @@ impl IndexedProject {
                 notes: task.notes.to_lowercase(),
                 labels: task.label_ids.iter().filter_map(|id| labels.get(id).cloned()).collect(),
                 module: task.module_id.as_deref().and_then(|id| module_names.get(id).cloned()),
+                cycle: task.cycle_id.as_ref().and_then(|id| cycle_names.get(id).cloned()),
                 attachments: attachments_by_task.get(&task.id).cloned().unwrap_or_default(),
                 task,
             })
@@ -154,6 +160,8 @@ impl IndexedTask {
                 12
             } else if self.module.as_ref().is_some_and(|name| name.contains(word)) {
                 10
+            } else if self.cycle.as_ref().is_some_and(|name| name.contains(word)) {
+                9
             } else if self.attachments.iter().any(|name| name.contains(word)) {
                 8
             } else if self.notes.contains(word) {

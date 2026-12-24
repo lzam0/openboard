@@ -12,15 +12,16 @@ use crate::error::CoreError;
 fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
         "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_connections"
-        | "list_attachments" | "export_data" => Permission::Read,
+        | "list_attachments" | "export_data" | "list_cycles" => Permission::Read,
         "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task" | "archive_task"
-        | "restore_task" | "link_task" | "unlink_task" | "add_attachment" | "remove_attachment" | "restore_change" => {
-            Permission::WriteTasks
-        }
+        | "restore_task" | "link_task" | "unlink_task" | "add_attachment" | "remove_attachment" | "restore_change"
+        | "carry_cycle" => Permission::WriteTasks,
         "connect_task" | "set_connection_state" | "disconnect_task" => Permission::Links,
         "create_project" | "update_project" | "create_lane" | "update_lane" | "create_label" | "update_label"
-        | "create_module" | "update_module" => Permission::Create,
-        "delete_task" => Permission::Delete,
+        | "create_module" | "update_module" | "create_cycle" | "update_cycle" | "start_cycle" | "complete_cycle" => {
+            Permission::Create
+        }
+        "delete_task" | "delete_cycle" => Permission::Delete,
         "import_data" | "discard_changes" => Permission::Apply,
         _ => return None,
     })

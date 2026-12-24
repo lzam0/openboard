@@ -272,6 +272,12 @@ pub struct Cycle {
     pub start_date: String,
     pub end_date: String,
     pub sort_order: i64,
+    /// What the sprint is for, in a sentence. Empty when none was set.
+    #[serde(default)]
+    pub goal: String,
+    /// When the sprint was completed (milliseconds). `None` while it is planned or running.
+    #[serde(default)]
+    pub completed_at: Option<i64>,
 }
 
 /// A larger piece of work inside a project that groups tasks, like an epic.

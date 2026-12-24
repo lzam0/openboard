@@ -49,7 +49,7 @@ pub(crate) const DEFAULT_LANES: [(&str, TaskStatus); 4] = [
 
 const PROJECT_COLUMNS: &str = "id, name, notes, archived, sort_order, created_at, key, icon, color, theme_colors, theme_mode, theme_intensity, theme_grain";
 const LABEL_COLUMNS: &str = "id, project_id, name, color, sort_order";
-const CYCLE_COLUMNS: &str = "id, project_id, name, start_date, end_date, sort_order";
+const CYCLE_COLUMNS: &str = "id, project_id, name, start_date, end_date, sort_order, goal, completed_at";
 const MODULE_COLUMNS: &str = "id, project_id, name, description, sort_order, archived";
 const LANE_COLUMNS: &str = "id, project_id, name, status, sort_order";
 const TASK_COLUMNS: &str = "t.id, t.project_id, t.lane_id, t.title, t.notes, t.status, t.priority, t.due_date, \
@@ -77,6 +77,7 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
             });
         }
         let Some(migrate) = MIGRATIONS.get(applied) else {
+            add_sprint_columns(&transaction)?;
             transaction.commit()?;
             return feed::prepare_session(conn);
         };
@@ -84,6 +85,15 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CoreError> {
         transaction.pragma_update(None, "user_version", applied as i64 + 1)?;
         transaction.commit()?;
     }
+}
+
+/// Sprint goal and completion, added by this fork. Not a numbered migration on purpose: the schema
+/// version stays where upstream left it, so OpenBoard releases keep opening the file (they ignore the
+/// two columns) and upstream's next migration still lands in its own slot. Runs on every open and
+/// adds only what's missing. To send this upstream, make it an entry in `MIGRATIONS` instead.
+fn add_sprint_columns(conn: &Connection) -> Result<(), CoreError> {
+    add_column(conn, "cycle", "goal", "TEXT NOT NULL DEFAULT ''")?;
+    add_column(conn, "cycle", "completed_at", "INTEGER")
 }
 
 fn create_projects_and_tasks(conn: &Connection) -> Result<(), CoreError> {
@@ -1173,6 +1183,8 @@ fn cycle_from_row(row: &Row) -> rusqlite::Result<Cycle> {
         start_date: row.get(3)?,
         end_date: row.get(4)?,
         sort_order: row.get(5)?,
+        goal: row.get(6)?,
+        completed_at: row.get(7)?,
     })
 }
 
@@ -1203,10 +1215,12 @@ pub(crate) fn cycle(conn: &Connection, id: &str) -> Result<Cycle, CoreError> {
 
 pub(crate) fn write_cycle(conn: &Connection, cycle: &Cycle) -> Result<(), CoreError> {
     conn.prepare_cached(
-        "INSERT INTO cycle (id, project_id, name, start_date, end_date, sort_order) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO cycle (id, project_id, name, start_date, end_date, sort_order, goal, completed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (id) DO UPDATE SET
              project_id = excluded.project_id, name = excluded.name, start_date = excluded.start_date,
-             end_date = excluded.end_date, sort_order = excluded.sort_order",
+             end_date = excluded.end_date, sort_order = excluded.sort_order, goal = excluded.goal,
+             completed_at = excluded.completed_at",
     )?
     .execute(params![
         cycle.id,
@@ -1214,7 +1228,9 @@ pub(crate) fn write_cycle(conn: &Connection, cycle: &Cycle) -> Result<(), CoreEr
         cycle.name,
         cycle.start_date,
         cycle.end_date,
-        cycle.sort_order
+        cycle.sort_order,
+        cycle.goal,
+        cycle.completed_at
     ])?;
     Ok(())
 }

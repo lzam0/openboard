@@ -44,8 +44,8 @@ Headline gaps:
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search, edit sheet). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
-- **Cycles are missing in all three GUIs and in the CLI/MCP**: the core store has full CRUD
-  (reachable only through UniFFI/FFI, called by no GUI); cycle data round-trips through
+- **Sprints (cycles) are missing in all three GUIs** but are on the CLI/MCP (`cycles`,
+  `cycle-add/edit/start/complete/carry/delete`, `--cycle` on tasks); cycle data round-trips through
   export/import/sync untouched. The sync feed (`changes`/`apply`/`batch`) is CLI-only on
   every platform, by design.
 
@@ -155,7 +155,7 @@ Headline gaps:
 | Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
-| Cycles tab/page/picker/pins | ❌ | ❌ | ❌ (core store CRUD exists, no CLI either; see Appendix A) |
+| Cycles tab/page/picker/pins | ❌ `CLI` | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
 
 ## 7. Search & command palette (⌘K / Ctrl+K)
 
@@ -241,12 +241,16 @@ Headline gaps:
 These live in `core/`; except where noted they work identically through the CLI/MCP
 binary on all three platforms, and the GUIs above simply don't expose them.
 
-- **Cycles:** full CRUD on the store (`cycles`, `create_cycle`, `update_cycle`,
-  `delete_cycle`), reachable through UniFFI and the FFI dispatch only — **no CLI command
-  or MCP tool**, and no GUI calls them (Windows has wrappers, unused). Task `cycle_id` and
-  cycle pins are stored; cycle writes enter the change feed, round-trip through
-  export/import/apply, and `e<seq>` changes can be restored. Cycle names are not indexed
-  by `search.rs`.
+- **Cycles (sprints):** store CRUD plus `start_cycle`, `complete_cycle` (carrying unfinished
+  tasks to the next sprint, another, or out of every sprint), `reopen_cycle`, `carry_unfinished`,
+  `current_cycle`, `suggest_cycle` (two weeks from a Monday), and a goal (`core/src/sprint.rs`).
+  On the CLI (`cycles`, `cycle-add`, `cycle-edit`, `cycle-start`, `cycle-complete`, `cycle-carry`,
+  `cycle-delete --yes`, `--cycle` / `--no-cycle` on `add`, `edit`, `tasks`, `next`) and MCP
+  (`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`; no
+  delete). No GUI calls them yet; the FFI dispatch has only the original four (Windows wraps them,
+  unused). Task `cycle_id` and cycle pins are stored; cycle writes enter the change feed,
+  round-trip through export/import/apply, and `e<seq>` changes can be restored. Search matches a
+  task's sprint name.
 - **Sync feed:** `changes` (with `--follow`, `--connector`), `apply`, hybrid clocks and
   per-field last-writer-wins are `pub(crate)` in the core — CLI and connectors only. GUIs
   instead poll `data_version()` once a second.

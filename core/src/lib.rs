@@ -16,6 +16,7 @@ mod git;
 mod model;
 mod restore;
 mod search;
+mod sprint;
 mod store;
 mod transfer;
 
@@ -27,6 +28,7 @@ pub use model::{
     Project, SwimlaneMove, TaskChange, TaskItem, TaskKind, TaskLabel, TaskStatus, ThemeMode,
 };
 pub use search::SearchResults;
+pub use sprint::{CycleCarry, CycleCompletion, CycleDraft, CycleState};
 pub use store::ProjectStore;
 pub use transfer::{BundleSummary, ImportMode, ImportSummary};
 
