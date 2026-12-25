@@ -12,7 +12,7 @@ use crate::error::CoreError;
 fn needs(tool: &str) -> Option<Permission> {
     Some(match tool {
         "list_projects" | "list_tasks" | "get_task" | "search_tasks" | "get_history" | "list_connections"
-        | "list_attachments" | "export_data" | "list_cycles" => Permission::Read,
+        | "list_attachments" | "export_data" | "list_cycles" | "cycle_report" => Permission::Read,
         "create_task" | "create_tasks" | "update_task" | "claim_task" | "release_task" | "archive_task"
         | "restore_task" | "link_task" | "unlink_task" | "add_attachment" | "remove_attachment" | "restore_change"
         | "carry_cycle" => Permission::WriteTasks,

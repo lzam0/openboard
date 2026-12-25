@@ -286,6 +286,21 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "cycle_report",
+        description: "How a sprint is going (the current one unless cycle is given): a burn-up by task count, status (not_started, behind, on_track, ahead, overdue, completed) against an even pace, the pace and where it lands, and when it falls short, suggestions: work to move to the next sprint, to unblock, to start now, and due work at risk. Changes nothing.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "Sprint name, current, or next" },
+                    "today": { "type": "string", "description": "YYYY-MM-DD; defaults to this computer's date" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
         name: "update_task",
         description: "Change a work item. Only the fields given change. due or module set to an empty string clears them. labels replaces all labels; add_labels and remove_labels change some. append_notes adds a paragraph to the notes.",
         schema: || {
@@ -549,6 +564,7 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "start_cycle" => start_cycle(store, &args),
         "complete_cycle" => complete_cycle(store, &args),
         "carry_cycle" => carry_cycle(store, &args),
+        "cycle_report" => cycle_report(store, &args),
         "delete_cycle" => delete_cycle(store, &args),
         "update_task" => update_task(store, &args),
         "claim_task" => claim_task(store, &args),
@@ -1557,6 +1573,43 @@ fn start_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     cycle_answer(store, context.project, &started.id, &today)
 }
 
+/// `cycle_report`: the report with names people see (`WEB-12`, sprint names) and rounded numbers.
+fn cycle_report(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let cycle =
+        context.cycle(&args.text("cycle").filter(|s| !s.trim().is_empty()).unwrap_or("current".into()), &today)?;
+    let report = store.cycle_report(cycle.id.clone(), today)?;
+    let round = |value: f64, places: i32| (value * 10f64.powi(places)).round() / 10f64.powi(places);
+    Ok(json!({
+        "name": report.cycle.name,
+        "project": context.project.key,
+        "start": report.cycle.start_date,
+        "end": report.cycle.end_date,
+        "goal": report.cycle.goal,
+        "state": report.state.as_str(),
+        "status": report.status.as_str(),
+        "summary": report.summary,
+        "today": report.today,
+        "days_total": report.days_total,
+        "days_elapsed": report.days_elapsed,
+        "days_left": report.days_left,
+        "scope": report.scope,
+        "done": report.done,
+        "remaining": report.scope - report.done,
+        "expected": round(report.expected, 1),
+        "velocity": report.velocity.map(|v| round(v, 2)),
+        "projected_done": report.projected_done.map(|p| round(p, 1)),
+        "shortfall": report.shortfall,
+        "projected_finish": report.projected_finish,
+        "burnup": report.days.iter().map(|day| json!({
+            "date": day.date, "scope": day.scope, "done": day.done, "ideal": round(day.ideal, 1),
+        })).collect::<Vec<_>>(),
+        "suggestions": report.suggestions.iter().map(|s| json!({
+            "kind": s.kind.as_str(), "task": s.task_key, "title": s.title, "reason": s.reason,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
 /// `next`, `backlog` (or `none`), or a sprint's name.
 fn carry_from(context: &Context, to: &str, today: &str) -> Result<CycleCarry, CoreError> {
     Ok(match to.trim().to_lowercase().as_str() {
@@ -2251,6 +2304,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             options.insert("project".into(), json!(positional[0]));
             options.insert("cycle".into(), json!(positional[1]));
             "update_cycle"
+        }
+        "cycle-report" => {
+            need(1, "cycle-report <PROJECT> [SPRINT] [--today YYYY-MM-DD]")?;
+            options.insert("project".into(), json!(positional[0]));
+            if positional.len() > 1 {
+                options.insert("cycle".into(), json!(positional[1..].join(" ")));
+            }
+            "cycle_report"
         }
         "cycle-start" | "cycle-complete" => {
             need(
@@ -3273,6 +3334,7 @@ mod tests {
                 "start_cycle",
                 "complete_cycle",
                 "carry_cycle",
+                "cycle_report",
                 "update_task",
                 "claim_task",
                 "release_task",

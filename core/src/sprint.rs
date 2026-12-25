@@ -347,16 +347,22 @@ fn weekday(days: i64) -> i64 {
 }
 
 pub(crate) fn local_today() -> String {
-    let seconds = db::now_millis().div_euclid(1000);
+    date_text(local_day(db::now_millis()))
+}
+
+/// The local day number of a moment in ms.
+pub(crate) fn local_day(at: i64) -> i64 {
+    let seconds = at.div_euclid(1000);
     let utc_days = seconds.div_euclid(86_400);
-    let utc = date_text(utc_days);
     let local = crate::connector::schedule::local_fields(seconds);
     // The local day is at most one off the UTC day; step to whichever neighbour has its month and day.
     [utc_days, utc_days - 1, utc_days + 1]
         .into_iter()
-        .map(date_text)
-        .find(|date| date[5..7].parse() == Ok(local.month) && date[8..10].parse() == Ok(local.day))
-        .unwrap_or(utc)
+        .find(|days| {
+            let date = date_text(*days);
+            date[5..7].parse() == Ok(local.month) && date[8..10].parse() == Ok(local.day)
+        })
+        .unwrap_or(utc_days)
 }
 
 #[cfg(test)]

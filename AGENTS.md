@@ -16,7 +16,9 @@ shows in the app within a second, and each edit is kept in the task's History.
 - Due dates are `YYYY-MM-DD`.
 - Sprints (cycles) are named per project, like `Sprint 3`. Wherever a sprint is asked for, `current`
   (the running one) and `next` (the first planned one after it) work too. A sprint is `planned`,
-  `active`, or `overdue` by its dates until it is completed.
+  `active`, or `overdue` by its dates until it is completed. `cycle-report` judges it by task count
+  against an even pace (within 10 % of the scope, at least one task, is on track) and projects the
+  finish from the pace of the last three completed sprints blended with this one's.
 
 ## Command
 
@@ -52,6 +54,10 @@ openboard cycle-complete WEB [SPRINT] [--to next|backlog|SPRINT]
                                                     next sprint (made if missing), another, or out of every sprint
 openboard cycle-carry WEB FROM next|backlog|SPRINT  move a sprint's unfinished items without completing it
 openboard cycle-delete WEB SPRINT --yes             delete a sprint; its items stay, out of any sprint
+openboard cycle-report WEB [SPRINT] [--today …]     how a sprint is going (default: current): a burn-up by
+                                                    task count, behind / on track / ahead, the pace and
+                                                    projected finish, and what to move, unblock, or start
+                                                    when it falls short (suggestions only; nothing changes)
 openboard project-add "Mobile App" [--key APP] [--icon …] [--color teal]
 openboard project-edit WEB [--name …] [--key …] [--icon …] [--color …] [--notes …]
 openboard lane-add WEB Review --status doing [--index N]
@@ -154,7 +160,7 @@ while MCP records the client's `clientInfo.name` and app edits record `""`.
 
 Add it to Claude Code with `claude mcp add openboard -- openboard mcp`. Tools: `set_project_repository`, `list_projects`,
 `list_tasks`, `next_task`, `get_task`, `search_tasks`, `create_task`, `create_tasks`, `create_label`, `create_module`,
-`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
+`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`, `cycle_report`, `update_task`, `claim_task`, `release_task`, `archive_task`, `restore_task`, `link_task`, `unlink_task`,
 `list_attachments`, `add_attachment`, `remove_attachment`, `get_history`, `restore_change`. They take the same fields as the command, in snake_case (`append_notes`,
 `add_labels`, `include_done`, `include_completed`, `archived`, `agent_session`, `blocked`). Sprint tools and the
 `cycle` field take an optional `today` (`YYYY-MM-DD`) for scripts; it defaults to this computer's date. There is no
