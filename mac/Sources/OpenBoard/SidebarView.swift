@@ -73,8 +73,11 @@ extension AppModel {
         set { defaults.set(newValue, forKey: SettingKey.pageFrame) }
     }
 
+    /// Instant, with no slide: showing and hiding the sidebar is something you do all the time.
     func toggleSidebar() {
-        withAnimation(.snappy(duration: 0.28)) { isSidebarVisible.toggle() }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { isSidebarVisible.toggle() }
     }
 }
 

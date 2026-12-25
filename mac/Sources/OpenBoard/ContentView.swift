@@ -17,7 +17,6 @@ struct ContentView: View {
     @ViewState private var isPeeking = false
     /// The peeking sidebar is settling into place after Show Sidebar; the one beside the page takes over
     /// once it's there.
-    @ViewState private var isDocking = false
     @ViewState private var windowWidth: CGFloat = 0
 
     private var inset: CGFloat {
@@ -41,8 +40,6 @@ struct ContentView: View {
                             ResizeHandle(width: $sidebarWidth, widths: Sidebar.widths, verticalInset: inset + cornerRadius)
                                 .offset(x: inset + ResizeHandle.hitWidth / 2)
                         }
-                        // Already in view while it peeks: only the page moves.
-                        .transition(isPeeking ? .identity : .move(edge: .leading))
                         .zIndex(1)
                 }
                 PageCard(model: model, inset: inset, cornerRadius: cornerRadius)
@@ -59,8 +56,8 @@ struct ContentView: View {
             }
             .animation(.snappy(duration: 0.25), value: model.showsInspector)
             if isPeeking {
-                PeekingSidebar(model: model, width: width, cornerRadius: cornerRadius, isDocking: isDocking) {
-                    if !isDocking { isPeeking = false }
+                PeekingSidebar(model: model, width: width, cornerRadius: cornerRadius) {
+                    isPeeking = false
                 }
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .zIndex(2)
@@ -83,13 +80,11 @@ struct ContentView: View {
         }
         .animation(.easeOut(duration: 0.15), value: model.fullScreenLightsY)
         .animation(.snappy(duration: 0.22), value: isPeeking)
-        .onChange(of: model.isSidebarVisible) { _, isVisible in
-            if isVisible && isPeeking {
-                dockPeekingSidebar()
-            } else {
-                isPeeking = false
-                isDocking = false
-            }
+        .onChange(of: model.isSidebarVisible) {
+            // The sidebar shows and hides at once; a peeking one gives way to it in the same frame.
+            var instant = Transaction()
+            instant.disablesAnimations = true
+            withTransaction(instant) { isPeeking = false }
         }
         .background(MainWindowSetup { model.fullScreenLightsY = $0 })
         .background { WindowBackground(model: model) }
@@ -131,21 +126,6 @@ struct ContentView: View {
         .modifier(LanePrompts(model: model))
         .modifier(TaskAndErrorPrompts(model: model))
     }
-
-    /// Moves the peeking sidebar onto the place of the one beside the page, then swaps them unseen.
-    private func dockPeekingSidebar() {
-        withAnimation(.snappy(duration: 0.28)) { isDocking = true }
-        Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard isDocking else { return }
-            var swap = Transaction()
-            swap.disablesAnimations = true
-            withTransaction(swap) {
-                isPeeking = false
-                isDocking = false
-            }
-        }
-    }
 }
 
 /// The glass capsule under the traffic lights in full screen, while the menu bar shows them. The buttons
@@ -173,21 +153,19 @@ private struct PeekingSidebar: View {
     let model: AppModel
     let width: CGFloat
     let cornerRadius: Double
-    let isDocking: Bool
     let dismiss: () -> Void
     private static let inset = 4.0
     @ViewState private var leaveTask: Task<Void, Never>?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: isDocking ? 0 : max(10, cornerRadius), style: .continuous)
-        let inset = isDocking ? 0 : Self.inset
+        let shape = RoundedRectangle(cornerRadius: max(10, cornerRadius), style: .continuous)
         SidebarView(model: model)
             .frame(width: width)
             .background { WindowBackground(model: model).clipShape(shape) }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(.separator.opacity(isDocking ? 0 : 0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(isDocking ? 0 : 0.25), radius: 18, y: 6)
-            .padding(inset)
+            .overlay(shape.strokeBorder(.separator.opacity(0.7), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.25), radius: 18, y: 6)
+            .padding(Self.inset)
             .onHover { inside in
                 leaveTask?.cancel()
                 guard !inside else { return }
