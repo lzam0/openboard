@@ -50,6 +50,9 @@ struct AppIconTile: View {
     /// The thin outline that sets a light tile off a light background. The bundle's icon goes without:
     /// macOS 26 boxes an icon with a line along its edge.
     var hasEdge = true
+    /// An orange band along the bottom that reads PROTOTYPE (`mac/build.sh --prototype`), so a test
+    /// build never passes for the app in daily use.
+    var isPrototype = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -60,6 +63,16 @@ struct AppIconTile: View {
                 if hasEdge { shape.strokeBorder(edge, lineWidth: max(side * 0.008, 0.5)) }
                 AppIconGlyph(style: style, color: isDark ? .white : Color(white: 0.06))
                     .frame(width: side * 0.58, height: side * 0.58)
+                if isPrototype {
+                    Text("PROTOTYPE")
+                        .font(.system(size: side * 0.1, weight: .heavy, design: .rounded))
+                        .kerning(side * 0.006)
+                        .foregroundStyle(.white)
+                        .frame(width: side, height: side * 0.2)
+                        .background(Color(red: 1, green: 0.48, blue: 0.08))
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .clipShape(shape)
+                }
             }
             .frame(width: side, height: side)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -167,11 +180,12 @@ struct AppIconGlyph: View {
 struct AppIconCanvas: View {
     let style: AppIconStyle
     let isDark: Bool
+    var isPrototype = false
 
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
-            AppIconTile(style: style, isDark: isDark)
+            AppIconTile(style: style, isDark: isDark, isPrototype: isPrototype)
                 .frame(width: side * 824 / 1024, height: side * 824 / 1024)
                 .shadow(color: .black.opacity(0.28), radius: side * 0.012, y: side * 0.01)
                 .frame(width: side, height: side)
@@ -186,11 +200,12 @@ struct AppIconCanvas: View {
 struct AppIconBundleArt: View {
     let style: AppIconStyle
     let isDark: Bool
+    var isPrototype = false
 
     var body: some View {
         GeometryReader { proxy in
             let side = min(proxy.size.width, proxy.size.height)
-            AppIconTile(style: style, isDark: isDark, hasEdge: false)
+            AppIconTile(style: style, isDark: isDark, hasEdge: false, isPrototype: isPrototype)
                 .frame(width: side * 824 / 1024, height: side * 824 / 1024)
                 .frame(width: side, height: side)
         }

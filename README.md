@@ -100,8 +100,10 @@ mac/build.sh --open
 ```
 
 This builds the Rust core, generates the Swift bindings, builds the app, installs it to
-`~/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
-`mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
+`/Applications/OpenBoard.app`, and links the agent command to `~/.local/bin/openboard`.
+`mac/build.sh --prototype` installs `OpenBoard Prototype.app` beside it instead, with an orange
+PROTOTYPE band on its icon and its own copy of your data and settings, for trying changes without
+touching the app you use. `mac/build.sh --dmg` also writes `dist/OpenBoard-<version>.dmg`; `mac/build.sh --clean` removes all
 build output.
 
 ## Windows

@@ -1,9 +1,13 @@
 #!/bin/zsh
 # Builds the Rust core, regenerates the Swift bindings, builds the SwiftUI app,
-# and installs ~/Applications/OpenBoard.app. Build output stays outside the repo, except the DMG,
+# and installs /Applications/OpenBoard.app. Build output stays outside the repo, except the DMG,
 # which goes to dist/ at the repo root. Runs from anywhere; ./build.sh at the root calls it.
 #
 # Usage: mac/build.sh            release build, install
+#        mac/build.sh --prototype   install /Applications/OpenBoard Prototype.app instead: its own
+#                                name, bundle id, and settings, an orange PROTOTYPE band on the icon,
+#                                and a fresh copy of your data in ~/Library/Application Support/
+#                                OpenBoard Prototype, so it never touches the app you use or its data
 #        mac/build.sh --debug    debug Swift build, install
 #        mac/build.sh --open     install, then restart the app
 #        mac/build.sh --dmg      install, then write dist/OpenBoard-<version>.dmg
@@ -19,6 +23,18 @@ name=OpenBoard
 version=${VERSION:-0.1.0}
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
+prototype=
+[[ " $* " == *" --prototype "* ]] && prototype=1
+if [[ -n $prototype && " $* " == *" --dmg "* ]]; then
+  echo "--prototype builds aren't for shipping; leave out --dmg"
+  exit 1
+fi
+display=$name
+bundle_id=com.igorsyrbu.openboard
+if [[ -n $prototype ]]; then
+  display="$name Prototype"
+  bundle_id=$bundle_id.prototype
+fi
 scratch="$HOME/Library/Developer/$name/build"
 rust_lib="$root/core/target/release/libopenboard_core"
 dist="$root/dist"
@@ -105,16 +121,17 @@ icon_tool="$scratch/make_icon"
 if [[ ! -x "$icon_tool" || tools/make_icon.swift -nt "$icon_tool" || Sources/$name/AppIconArt.swift -nt "$icon_tool" ]]; then
   swiftc -parse-as-library -O tools/make_icon.swift Sources/$name/AppIconArt.swift -o "$icon_tool"
 fi
-icon="$scratch/AppIcon-$icon_style-$icon_look.icns"
+icon="$scratch/AppIcon-$icon_style-$icon_look${prototype:+-prototype}.icns"
 if [[ ! -f "$icon" || "$icon_tool" -nt "$icon" ]]; then
   iconset="$scratch/AppIcon.iconset"
   rm -rf "$iconset"
-  "$icon_tool" "$icon_style" "$iconset" "$icon_look"
+  "$icon_tool" "$icon_style" "$iconset" "$icon_look" ${prototype:+prototype}
   iconutil -c icns "$iconset" -o "$icon"
 fi
 
-app="$HOME/Applications/$name.app"
-mkdir -p "$HOME/Applications"
+app="/Applications/$display.app"
+# A running prototype is quit before its data is copied again; the app you use keeps running.
+[[ -n $prototype ]] && { osascript -e "quit app id \"$bundle_id\"" 2>/dev/null || true; }
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
@@ -127,7 +144,8 @@ cp -R Resources/TilePictures "$app/Contents/Resources/"
 # the disk ignores case, and MacOS/openboard would overwrite MacOS/OpenBoard.
 mkdir -p "$app/Contents/Helpers"
 ln -s "../MacOS/$name" "$app/Contents/Helpers/openboard"
-sed -e "s/__VERSION__/$version/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__ICON__/$icon_style/" -e "s/__ICON_LOOK__/$icon_look/" Info.plist.in > "$app/Contents/Info.plist"
+sed -e "s/__VERSION__/$version/" -e "s/__NAME__/$display/" -e "s/__BUNDLE_ID__/$bundle_id/" \
+  -e "s/__PROTOTYPE__/$([[ -n $prototype ]] && echo true || echo false)/" -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" -e "s/__ICON__/$icon_style/" -e "s/__ICON_LOOK__/$icon_look/" Info.plist.in > "$app/Contents/Info.plist"
 xattr -cr "$app"
 # The Keychain remembers "Always Allow" for the app's signature. An ad hoc one is a hash of the
 # binary and changes with every build, so local builds sign with this Mac's Apple Development
@@ -141,11 +159,38 @@ if [[ -z $identity && " $* " != *" --dmg "* ]]; then
 fi
 codesign --force --sign "${identity:--}" "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app ($(du -sh "$app" | cut -f1))"
-# A link on PATH so any shell or agent can run `openboard`.
-cli_link="$HOME/.local/bin/openboard"
-mkdir -p "${cli_link:h}"
-[[ -L "$cli_link" || ! -e "$cli_link" ]] && ln -sf "$app/Contents/Helpers/openboard" "$cli_link"
-[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo "note: add ~/.local/bin to PATH to run openboard from anywhere"
+
+if [[ -n $prototype ]]; then
+  # A fresh copy of your data and settings on every prototype build. The prototype changes only the
+  # copy (a new migration included), so the app you use keeps opening its own file. Connectors
+  # (Connectors/ beside the store) stay behind, so a prototype never syncs anywhere.
+  real="$HOME/Library/Application Support/$name"
+  copy="$HOME/Library/Application Support/$display"
+  rm -rf "$copy"
+  mkdir -p "$copy"
+  if [[ -f "$real/$name.sqlite" ]]; then
+    # .backup reads a consistent snapshot, even while the app has the file open.
+    sqlite3 "$real/$name.sqlite" ".backup '$copy/$name.sqlite'"
+    [[ -d "$real/attachments" ]] && cp -Rc "$real/attachments" "$copy/" 2>/dev/null || cp -R "$real/attachments" "$copy/" 2>/dev/null || true
+    echo "copied your data to ${copy/#$HOME/~}"
+  fi
+  settings=$(mktemp)
+  if defaults export com.igorsyrbu.openboard "$settings" 2>/dev/null; then
+    defaults delete "$bundle_id" 2>/dev/null || true
+    defaults import "$bundle_id" "$settings"
+  fi
+  rm -f "$settings"
+else
+  # One copy only: builds used to install into ~/Applications.
+  old="$HOME/Applications/$name.app"
+  [[ -d "$old" ]] && rm -rf "$old" && echo "removed the old copy in ~/Applications"
+  # A link on PATH so any shell or agent can run `openboard`. Prototypes leave it alone: agents keep
+  # working on the data of the app you use.
+  cli_link="$HOME/.local/bin/openboard"
+  mkdir -p "${cli_link:h}"
+  [[ -L "$cli_link" || ! -e "$cli_link" ]] && ln -sf "$app/Contents/Helpers/openboard" "$cli_link"
+  [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo "note: add ~/.local/bin to PATH to run openboard from anywhere"
+fi
 
 if [[ " $* " == *" --dmg "* ]]; then
   mkdir -p "$dist"
@@ -155,7 +200,7 @@ if [[ " $* " == *" --dmg "* ]]; then
 fi
 
 if [[ " $* " == *" --open "* ]]; then
-  osascript -e "quit app \"$name\"" 2>/dev/null || true
+  osascript -e "quit app id \"$bundle_id\"" 2>/dev/null || true
   sleep 0.5
   open "$app"
 fi

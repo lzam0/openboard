@@ -21,4 +21,4 @@ else
   seed=1
 fi
 APP_STORE="$dir/store.sqlite" APP_SEED=$seed APP_STRESS=$rounds APP_STRESS_ONLY=$actions \
-  "$HOME/Applications/$name.app/Contents/MacOS/$name" 2>&1 | grep --line-buffered STRESS
+  "/Applications/$name.app/Contents/MacOS/$name" 2>&1 | grep --line-buffered STRESS

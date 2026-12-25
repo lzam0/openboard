@@ -29,7 +29,7 @@ enum DockIcon {
     private static func apply(_ style: AppIconStyle, look: AppIconLook) {
         guard shown?.style != style || shown?.look != look else { return }
         shown = (style, look)
-        NSApp.applicationIconImage = render(AppIconCanvas(style: style, isDark: look.isDark))
+        NSApp.applicationIconImage = render(AppIconCanvas(style: style, isDark: look.isDark, isPrototype: Launch.isPrototype))
     }
 
     /// 128 points at 2x covers the largest Dock icon (magnified, the Dock tops out at 128 points) and
