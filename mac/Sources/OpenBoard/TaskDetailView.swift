@@ -99,6 +99,11 @@ struct TaskDetailView: View {
         model.lanes(forProject: task.projectId)
     }
 
+    /// Sprints that can still take work, and the one the item is in.
+    private var sprints: [Cycle] {
+        model.cycles(forProject: task.projectId).filter { $0.completedAt == nil || $0.id == draft.cycleId }
+    }
+
     private var labels: [TaskLabel] {
         model.labels(forProject: task.projectId)
     }
@@ -168,13 +173,23 @@ struct TaskDetailView: View {
                         PropertyRow("Due date", symbol: "calendar") {
                             GlassDatePicker(day: $draft.dueDate)
                         }
-                        PropertyRow("Module", symbol: "shippingbox", isLast: task.agent.isEmpty) {
+                        PropertyRow("Module", symbol: "shippingbox", isLast: task.agent.isEmpty && sprints.isEmpty) {
                             let modules = model.modules(forProject: task.projectId)
                             GlassPicker("Module", selection: $draft.moduleId) {
                                 Text("None").tag(String?.none)
                                 ForEach(modules, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                             } current: {
                                 Text(modules.first { $0.id == draft.moduleId }?.name ?? "None")
+                            }
+                        }
+                        if !sprints.isEmpty {
+                            PropertyRow("Sprint", symbol: ProjectTab.sprint.symbol, isLast: task.agent.isEmpty) {
+                                GlassPicker("Sprint", selection: $draft.cycleId) {
+                                    Text("None").tag(String?.none)
+                                    ForEach(sprints) { Text($0.name).tag(Optional($0.id)) }
+                                } current: {
+                                    Text(sprints.first { $0.id == draft.cycleId }?.name ?? "None")
+                                }
                             }
                         }
                         if !task.agent.isEmpty {

@@ -31,6 +31,7 @@ extension AppModel {
         var draft = TaskDraft(projectID: projectID, laneID: target.id)
         if projectID == selectedProject?.id {
             draft.moduleID = moduleFilter
+            if projectTab == .sprint { draft.cycleID = shownSprintID }
         }
         taskDraft = draft
     }
@@ -49,6 +50,7 @@ extension AppModel {
         task.commitId = draft.commitID
         task.commitDate = draft.commitDate
         task.moduleId = draft.moduleID
+        task.cycleId = draft.cycleID
         attempt { try store.updateTask(task: task) }
         if !draft.labelIDs.isEmpty {
             attempt { try store.setTaskLabels(taskId: task.id, labelIds: Array(draft.labelIDs)) }
@@ -96,6 +98,7 @@ extension AppModel {
         edited.commitId = draft.commitID
         edited.commitDate = draft.commitDate
         edited.moduleId = draft.moduleID
+        edited.cycleId = draft.cycleID
         save(edited, from: base)
         if Set(base.labelIds) != draft.labelIDs {
             attempt { try store.setTaskLabels(taskId: id, labelIds: Array(draft.labelIDs)) }
@@ -111,8 +114,10 @@ extension AppModel {
     func addTask(titled title: String, in lane: Lane) -> Bool {
         guard var task = attempt({ try store.createTask(laneId: lane.id, title: title, atTop: newTasksGoOnTop) })
         else { return false }
-        if moduleFilter != nil {
-            task.moduleId = moduleFilter
+        let sprint = projectTab == .sprint ? shownSprintID : nil
+        if moduleFilter != nil || sprint != nil {
+            if moduleFilter != nil { task.moduleId = moduleFilter }
+            if let sprint { task.cycleId = sprint }
             attempt { try store.updateTask(task: task) }
         }
         reloadTasks()

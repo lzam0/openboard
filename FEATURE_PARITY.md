@@ -27,7 +27,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 104 | 11 | 12 | 127 |
+| macOS | 104 | 12 | 11 | 127 |
 | Windows | 88 | 27 | 12 | 127 |
 | Linux | 41 | 52 | 34 | 127 |
 
@@ -44,9 +44,9 @@ Headline gaps:
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search, edit sheet). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
-- **Cycles are missing in all three GUIs and in the CLI/MCP**: the core store has full CRUD
-  (reachable only through UniFFI/FFI, called by no GUI); cycle data round-trips through
-  export/import/sync untouched. The sync feed (`changes`/`apply`/`batch`) is CLI-only on
+- **Sprints (cycles)** have a GUI only on macOS (the Sprint tab; no cycle pins yet). Windows and
+  Linux reach them through the CLI/MCP (`cycles`, `cycle-add/edit/start/complete/carry/delete`,
+  `--cycle` on tasks); cycle data round-trips through export/import/sync untouched. The sync feed (`changes`/`apply`/`batch`) is CLI-only on
   every platform, by design.
 
 ## 1. Window & navigation
@@ -55,7 +55,7 @@ Headline gaps:
 |---|---|---|---|
 | Single main window, custom chrome | ✅ hidden titlebar, traffic lights over sidebar | ✅ tall titlebar with menu bar and search button | ◐ hidden titlebar; only the sidebar top drags the window (own colored window-control dots, hidden with the sidebar) |
 | Sidebar resize by dragging its edge | ✅ 210–320pt, persisted | ✅ 210–320pt, persisted on release | ❌ fixed 240px minimum, no handle |
-| Hide/show sidebar | ✅ ⌘S, animated | ✅ title bar button or Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
+| Hide/show sidebar | ✅ ⌘S or the sidebar button beside the traffic lights (stays while hidden), animated | ✅ title bar button or Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
 | Peek sidebar from the left edge when hidden | ✅ 6pt strip, 350ms grace | ✅ 6pt strip, 350ms grace | ❌ |
 | Page frame (rounded card inset around the page) | ✅ width/corner/full-screen options | ✅ same options, Ctrl+Alt+F | ◐ fixed card (12px corners, 8px inset, none on the left beside the sidebar), always on; no options or shortcut |
 | Window size/position persisted | ✅ frame autosaved by name | ✅ bounds incl. maximized, 800×560 min | ◐ size and maximized state restored, placement left to the window manager |
@@ -155,7 +155,7 @@ Headline gaps:
 | Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
-| Cycles tab/page/picker/pins | ❌ | ❌ | ❌ (core store CRUD exists, no CLI either; see Appendix A) |
+| Cycles tab/page/picker/pins | ◐ Sprint tab: picker, board of the sprint's items, New/Edit/Start/Complete/Reopen/Delete (⌃⌘S, ⌃⌘B, ⌃⌘E), carry sheet on Complete, Sprint field in the task panel and work item sheet, schedule strip (burn-up, behind/on track/ahead, projected finish, suggestions with Move); no cycle pins or ⌘K sprint commands | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
 
 ## 7. Search & command palette (⌘K / Ctrl+K)
 
@@ -241,12 +241,17 @@ Headline gaps:
 These live in `core/`; except where noted they work identically through the CLI/MCP
 binary on all three platforms, and the GUIs above simply don't expose them.
 
-- **Cycles:** full CRUD on the store (`cycles`, `create_cycle`, `update_cycle`,
-  `delete_cycle`), reachable through UniFFI and the FFI dispatch only — **no CLI command
-  or MCP tool**, and no GUI calls them (Windows has wrappers, unused). Task `cycle_id` and
-  cycle pins are stored; cycle writes enter the change feed, round-trip through
-  export/import/apply, and `e<seq>` changes can be restored. Cycle names are not indexed
-  by `search.rs`.
+- **Cycles (sprints):** store CRUD plus `start_cycle`, `complete_cycle` (carrying unfinished
+  tasks to the next sprint, another, or out of every sprint), `reopen_cycle`, `carry_unfinished`,
+  `current_cycle`, `suggest_cycle` (two weeks from a Monday), a goal (`core/src/sprint.rs`), and
+  `cycle_report` (burn-up by task count, status, forecast, suggestions; `core/src/sprint_report.rs`).
+  On the CLI (`cycles`, `cycle-add`, `cycle-edit`, `cycle-start`, `cycle-complete`, `cycle-carry`,
+  `cycle-delete --yes`, `cycle-report`, `--cycle` / `--no-cycle` on `add`, `edit`, `tasks`, `next`) and MCP
+  (`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`, `cycle_report`; no
+  delete). The macOS Sprint tab calls them through UniFFI (plus `next_cycle`); the FFI dispatch
+  has only the original four (Windows wraps them, unused). Task `cycle_id` and cycle pins are stored; cycle writes enter the change feed,
+  round-trip through export/import/apply, and `e<seq>` changes can be restored. Search matches a
+  task's sprint name.
 - **Sync feed:** `changes` (with `--follow`, `--connector`), `apply`, hybrid clocks and
   per-field last-writer-wins are `pub(crate)` in the core — CLI and connectors only. GUIs
   instead poll `data_version()` once a second.
@@ -260,7 +265,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   is shown at install time but explicitly unenforced, and `set_project_repository` maps to
   no permission (connectors can never call it).
 - **Store methods present on bridges but unused by GUIs** (non-test call sites):
-  - all three: the cycle methods; `search_tasks` (tasks-only search); `create_project` (GUIs use
+  - Windows and Linux: the cycle methods. All three: `search_tasks` (tasks-only search); `create_project` (GUIs use
     `create_project_from`; macOS calls it only in seed data).
   - macOS: `set_outside_state`, `disconnect_task`, `outside_link`,
     `connector_state`, `set_connector_state`; `connect_task` only in connector checks.
@@ -305,7 +310,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 
 - **macOS:** Liquid Glass material system with macOS 15 fallback (`Theme.swift`); Dock icon
   restyled at runtime in the chosen style/look; traffic lights repositioned to toolbar
-  height and hidden with the sidebar; sidebar peek with 350ms grace; AppKit menus as
+  height, kept with the sidebar button while the sidebar is hidden; sidebar peek with 350ms grace; AppKit menus as
   fallback when SwiftUI sidebar context menus don't appear; Show in Finder for the data
   file, backups, and connector folders.
 - **Windows:** Mica backdrop with theme wash/gradient/grain layering; separate Settings

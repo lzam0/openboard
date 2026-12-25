@@ -7,9 +7,6 @@ import SwiftUI
 /// previous project, and the theme color blends from one project to the other under the fingers.
 struct SidebarView: View {
     @Bindable var model: AppModel
-    /// How far in from the window's corner the sidebar sits while it peeks. The traffic lights stay where
-    /// they are, so the sidebar button makes up for it to share their line.
-    var windowInset = 0.0
     @AppStorage(SettingKey.themeTint) private var tint: ThemeTint = .window
     @Environment(\.colorScheme) private var systemScheme
 
@@ -33,38 +30,30 @@ struct SidebarView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // The title bar row: traffic lights, then the sidebar button, on the lights' center line
-            // (a title bar is 28 pt tall and the lights sit in its middle). Drags the window. In full
-            // screen the button takes the lights' corner, and gives it up while the menu bar shows them.
-            HStack(spacing: 6) {
-                if !model.isFullScreen {
-                    Color.clear.frame(width: Sidebar.trafficLightsWidth - 24)
-                }
-                SidebarToggle(model: model)
-                    .opacity(model.fullScreenLightsY == nil ? 1 : 0)
-                    .allowsHitTesting(model.fullScreenLightsY == nil)
-                    // On the search field's left edge.
-                    .padding(.leading, model.isFullScreen ? -6 : 0)
-                    .offset(x: -windowInset, y: -windowInset)
+            // The title bar row: room for the traffic lights and the sidebar button, which the window
+            // keeps in its corner (`CornerSidebarToggle`), so they stay put while the sidebar hides,
+            // peeks, or slides. Drags the window.
+            HStack(spacing: Sidebar.headerSpacing) {
+                Color.clear.frame(width: Sidebar.toggleLeading(isFullScreen: model.isFullScreen) - Sidebar.headerInset + SidebarToggle.size)
                 Spacer()
                 // Across from the sidebar button and away from the project's own pages: Home is for all projects.
                 HomeButton(model: model)
                     // On the search field's right edge.
                     .padding(.trailing, -6)
             }
-            .animation(.easeOut(duration: 0.15), value: model.fullScreenLightsY)
             .frame(height: Sidebar.titleBarRowHeight)
             .contentShape(Rectangle())
             .gesture(WindowDragGesture())
             .allowsWindowActivationEvents(true)
-            .padding(.top, -4)
-            .padding(.bottom, 2)
+            // Down onto the traffic lights' line, with the search field where it was.
+            .padding(.top, -4 + Sidebar.titleBarRowDrop)
+            .padding(.bottom, 2 - Sidebar.titleBarRowDrop)
             SearchButton { model.isSearching = true }
                 .focusEffectDisabled()
                 // The header is inset 16 points, the rows 10: reach out to the rows' edges.
                 .padding(.horizontal, -6)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Sidebar.headerInset)
         .padding(.top, 4)
         .padding(.bottom, 10)
     }
@@ -84,8 +73,11 @@ extension AppModel {
         set { defaults.set(newValue, forKey: SettingKey.pageFrame) }
     }
 
+    /// Instant, with no slide: showing and hiding the sidebar is something you do all the time.
     func toggleSidebar() {
-        withAnimation(.snappy(duration: 0.28)) { isSidebarVisible.toggle() }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { isSidebarVisible.toggle() }
     }
 }
 
@@ -353,6 +345,7 @@ extension ProjectTab {
         switch self {
         case .overview: "square.grid.2x2"
         case .workItems: "square.stack.3d.up"
+        case .sprint: "flag.checkered"
         case .labels: "tag"
         case .modules: "shippingbox"
         }

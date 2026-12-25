@@ -20,6 +20,10 @@ struct NewTaskSheet: View {
     private var lanes: [Lane] { model.lanes(forProject: draft.projectID) }
     private var labels: [TaskLabel] { model.labels(forProject: draft.projectID) }
     private var modules: [Module] { model.modules(forProject: draft.projectID) }
+    /// Sprints that can still take work, and the one the item is in.
+    private var sprints: [Cycle] {
+        model.cycles(forProject: draft.projectID).filter { $0.completedAt == nil || $0.id == draft.cycleID }
+    }
 
     private var canCreate: Bool {
         !draft.title.trimmingCharacters(in: .whitespaces).isEmpty
@@ -101,6 +105,15 @@ struct NewTaskSheet: View {
                         Picker("Module", selection: $draft.moduleID) {
                             Text("No module").tag(String?.none)
                             ForEach(modules, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+                        }
+                        .pickerStyle(.inline)
+                    }
+                }
+                if !sprints.isEmpty {
+                    PropertyMenu(symbol: ProjectTab.sprint.symbol, title: sprints.first { $0.id == draft.cycleID }?.name ?? "Sprint") {
+                        Picker("Sprint", selection: $draft.cycleID) {
+                            Text("No sprint").tag(String?.none)
+                            ForEach(sprints) { Text($0.name).tag(Optional($0.id)) }
                         }
                         .pickerStyle(.inline)
                     }

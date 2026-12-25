@@ -12,9 +12,10 @@ use serde_json::{Map, Value, json};
 
 use crate::error::CoreError;
 use crate::model::{
-    AgentSession, Attachment, ItemLink, Lane, LinkKind, Module, OutsideLink, Priority, Project, TaskItem, TaskKind,
-    TaskLabel, TaskStatus, normalize_agent,
+    AgentSession, Attachment, Cycle, ItemLink, Lane, LinkKind, Module, OutsideLink, Priority, Project, TaskItem,
+    TaskKind, TaskLabel, TaskStatus, normalize_agent,
 };
+use crate::sprint::{self, CycleCarry};
 use crate::store::ProjectStore;
 use crate::transfer::ImportMode;
 
@@ -50,7 +51,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_tasks",
-        description: "List a project's work items, optionally only one status or lane, label, module, agent, or agent session. Done items are left out unless include_done is true.",
+        description: "List a project's work items, optionally only one status or lane, label, module, sprint, agent, or agent session. Done items are left out unless include_done is true or a sprint is named.",
         schema: || {
             json!({
                 "type": "object",
@@ -59,6 +60,7 @@ pub const TOOLS: &[Tool] = &[
                     "status": { "type": "string", "description": "Lane name or status: backlog, todo, doing, done" },
                     "label": { "type": "string" },
                     "module": { "type": "string" },
+                    "cycle": { "type": "string", "description": "Only this sprint's items, done ones included: a name, current, or next" },
                     "agent": { "type": "string", "description": "Only items this agent holds or held last, like claude" },
                     "session": { "type": "string", "enum": ["working", "blocked", "idle"], "description": "Only items in this agent session (agent_session works too)" },
                     "include_done": { "type": "boolean" },
@@ -78,7 +80,8 @@ pub const TOOLS: &[Tool] = &[
                 "properties": {
                     "project": { "type": "string", "description": "Optional project key, like WEB" },
                     "label": { "type": "string" },
-                    "module": { "type": "string" }
+                    "module": { "type": "string" },
+                    "cycle": { "type": "string", "description": "Only this sprint: a name, current, or next" }
                 }
             })
         },
@@ -116,6 +119,7 @@ pub const TOOLS: &[Tool] = &[
                     "commit_id": { "type": "string", "description": "Abbreviated/full hexadecimal Git object ID; empty clears" },
                     "labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string" },
+                    "cycle": { "type": "string", "description": "Sprint name, current, or next" },
                     "top": { "type": "boolean", "description": "Put it at the top of the lane" }
                 },
                 "required": ["project", "title"]
@@ -124,7 +128,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "create_tasks",
-        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, status, priority, type, due, labels, module, top).",
+        description: "Create multiple work items in one project in a single call. Each entry accepts the same fields as create_task (title, notes, status, priority, type, due, labels, module, cycle, top).",
         schema: || {
             json!({
                 "type": "object",
@@ -143,6 +147,7 @@ pub const TOOLS: &[Tool] = &[
                                 "due": { "type": "string" },
                                 "labels": { "type": "array", "items": { "type": "string" } },
                                 "module": { "type": "string" },
+                                "cycle": { "type": "string" },
                                 "top": { "type": "boolean" }
                             },
                             "required": ["title"]
@@ -188,6 +193,114 @@ pub const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "list_cycles",
+        description: "List a project's sprints (cycles) with dates, state (planned, active, overdue, completed), goal, and task counts. Completed sprints are left out unless include_completed is true. `current` marks the one to work in.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "include_completed": { "type": "boolean" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
+        name: "create_cycle",
+        description: "Create a sprint. Without a name it is Sprint N; without dates it runs two weeks from the Monday on or after today, or from the day after the last sprint ends. A start alone keeps the two weeks.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "name": { "type": "string" },
+                    "start": { "type": "string", "description": "YYYY-MM-DD" },
+                    "end": { "type": "string", "description": "YYYY-MM-DD, on or after start" },
+                    "goal": { "type": "string" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
+        name: "update_cycle",
+        description: "Rename a sprint or change its dates or goal. Only the fields given change.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "Sprint name, current, or next" },
+                    "name": { "type": "string" },
+                    "start": { "type": "string", "description": "YYYY-MM-DD" },
+                    "end": { "type": "string", "description": "YYYY-MM-DD" },
+                    "goal": { "type": "string" }
+                },
+                "required": ["project", "cycle"]
+            })
+        },
+    },
+    Tool {
+        name: "start_cycle",
+        description: "Start a planned sprint today (its start date moves to today). Without cycle, the next planned one. Refused while another sprint of the project is running.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "Sprint name or next" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
+        name: "complete_cycle",
+        description: "Complete a sprint (the current one unless cycle is given) and move its unfinished work: to the next planned sprint (default; one is made if there is none), a named sprint, or backlog (out of every sprint, same lane).",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "Sprint name, or current" },
+                    "to": { "type": "string", "description": "next, backlog, or a sprint name" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
+        name: "carry_cycle",
+        description: "Move a sprint's unfinished work items to another sprint (next, or a name) or out of every sprint (backlog), without completing it.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "The sprint to move work out of" },
+                    "to": { "type": "string", "description": "next, backlog, or a sprint name" }
+                },
+                "required": ["project", "cycle", "to"]
+            })
+        },
+    },
+    Tool {
+        name: "cycle_report",
+        description: "How a sprint is going (the current one unless cycle is given): a burn-up by task count, status (not_started, behind, on_track, ahead, overdue, completed) against an even pace, the pace and where it lands, and when it falls short, suggestions: work to move to the next sprint, to unblock, to start now, and due work at risk. Changes nothing.",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project key, like WEB" },
+                    "cycle": { "type": "string", "description": "Sprint name, current, or next" },
+                    "today": { "type": "string", "description": "YYYY-MM-DD; defaults to this computer's date" }
+                },
+                "required": ["project"]
+            })
+        },
+    },
+    Tool {
         name: "update_task",
         description: "Change a work item. Only the fields given change. due or module set to an empty string clears them. labels replaces all labels; add_labels and remove_labels change some. append_notes adds a paragraph to the notes.",
         schema: || {
@@ -207,6 +320,7 @@ pub const TOOLS: &[Tool] = &[
                     "add_labels": { "type": "array", "items": { "type": "string" } },
                     "remove_labels": { "type": "array", "items": { "type": "string" } },
                     "module": { "type": "string", "description": "Module name, or empty to clear" },
+                    "cycle": { "type": "string", "description": "Sprint name, current, or next; empty takes it out of its sprint" },
                     "agent_session": { "type": "string", "enum": ["working", "blocked"], "description": "For an item you hold: blocked when you're stuck, working when you go on. Needs agent" },
                     "agent": { "type": "string", "description": "Your agent name, with agent_session" },
                     "claim": { "type": "string", "description": "The claim key claim_task gave you, with agent_session: refused for another agent's claim or another session's" }
@@ -387,7 +501,8 @@ fn batch_call(
         .get("tool")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::invalid("Each line is {\"tool\": …, \"args\": {…}}."))?;
-    if ["delete_task", "remove_attachment", "export_data", "import_data", "import_file"].contains(&tool) {
+    if ["delete_task", "delete_cycle", "remove_attachment", "export_data", "import_data", "import_file"].contains(&tool)
+    {
         return Err(CoreError::invalid(format!(
             "'{tool}' isn't batched: archive instead of deleting, and detach, export, or import on their own."
         )));
@@ -443,6 +558,14 @@ pub fn call(store: &Arc<ProjectStore>, tool: &str, args: &Value) -> Result<Value
         "create_tasks" => create_tasks(store, &args),
         "create_label" => create_label(store, &args),
         "create_module" => create_module(store, &args),
+        "list_cycles" => list_cycles(store, &args),
+        "create_cycle" => create_cycle(store, &args),
+        "update_cycle" => update_cycle(store, &args),
+        "start_cycle" => start_cycle(store, &args),
+        "complete_cycle" => complete_cycle(store, &args),
+        "carry_cycle" => carry_cycle(store, &args),
+        "cycle_report" => cycle_report(store, &args),
+        "delete_cycle" => delete_cycle(store, &args),
         "update_task" => update_task(store, &args),
         "claim_task" => claim_task(store, &args),
         "release_task" => release_task(store, &args),
@@ -546,6 +669,7 @@ struct Context {
     lanes: Vec<Lane>,
     labels: Vec<TaskLabel>,
     modules: Vec<Module>,
+    cycles: Vec<Cycle>,
 }
 
 impl Context {
@@ -554,6 +678,7 @@ impl Context {
             lanes: store.lanes(project.id.clone())?,
             labels: store.labels(project.id.clone())?,
             modules: store.modules(project.id.clone())?,
+            cycles: store.cycles(project.id.clone())?,
             project,
         })
     }
@@ -576,6 +701,9 @@ impl Context {
             "module": task.module_id.as_ref()
                 .and_then(|id| self.modules.iter().find(|module| &module.id == id).map(|module| module.name.clone())),
         });
+        if let Some(cycle) = task.cycle_id.as_ref().and_then(|id| self.cycles.iter().find(|cycle| &cycle.id == id)) {
+            value["cycle"] = json!(cycle.name);
+        }
         if task.archived_at.is_some() {
             value["archived"] = json!(true);
         }
@@ -657,6 +785,69 @@ impl Context {
     }
 }
 
+impl Context {
+    /// A sprint by name, or `current` (the running one, see `sprint::current`) or `next` (the first
+    /// planned one after it). Empty is none.
+    fn cycle_id(&self, name: &str, today: &str) -> Result<Option<String>, CoreError> {
+        Ok(match name.trim() {
+            "" => None,
+            _ => Some(self.cycle(name, today)?.id.clone()),
+        })
+    }
+
+    fn cycle(&self, name: &str, today: &str) -> Result<&Cycle, CoreError> {
+        let wanted = name.trim();
+        let found = match wanted.to_lowercase().as_str() {
+            "current" => sprint::current(&self.cycles, today),
+            "next" => sprint::next_after(&self.cycles, sprint::current(&self.cycles, today), today),
+            _ => self.cycles.iter().find(|cycle| cycle.name.eq_ignore_ascii_case(wanted)),
+        };
+        found.ok_or_else(|| {
+            let known: Vec<&str> = self.cycles.iter().map(|cycle| cycle.name.as_str()).collect();
+            let known = if known.is_empty() {
+                format!("none yet; add one with `openboard cycle-add {}`", self.project.key)
+            } else {
+                known.join(", ")
+            };
+            CoreError::invalid(format!("No sprint '{wanted}' in {}. Sprints: {known}.", self.project.key))
+        })
+    }
+
+    fn cycle_json(&self, cycle: &Cycle, today: &str, tasks: &[TaskItem]) -> Value {
+        let mine: Vec<&TaskItem> =
+            tasks.iter().filter(|task| task.cycle_id.as_deref() == Some(cycle.id.as_str())).collect();
+        let done = mine.iter().filter(|task| task.status == TaskStatus::Done).count();
+        let mut value = json!({
+            "name": cycle.name,
+            "project": self.project.key,
+            "start": cycle.start_date,
+            "end": cycle.end_date,
+            "state": sprint::state(cycle, today).as_str(),
+            "goal": cycle.goal,
+            "open_tasks": mine.len() - done,
+            "done_tasks": done,
+        });
+        if sprint::current(&self.cycles, today).is_some_and(|current| current.id == cycle.id) {
+            value["current"] = json!(true);
+        }
+        if let Some(at) = cycle.completed_at {
+            value["completed_at"] = json!(at);
+        }
+        value
+    }
+}
+
+/// `today` from the arguments (for scripts and tests), or this computer's date.
+fn today(args: &Args) -> Result<String, CoreError> {
+    match args.text("today").filter(|text| !text.trim().is_empty()) {
+        Some(date) => {
+            crate::model::validate_date(date.trim())?;
+            Ok(date.trim().to_string())
+        }
+        None => Ok(sprint::local_today()),
+    }
+}
+
 fn project_by_key(store: &ProjectStore, key: &str) -> Result<Project, CoreError> {
     let projects = store.projects(true)?;
     projects
@@ -721,6 +912,7 @@ fn project_json(store: &ProjectStore, project: Project) -> Result<Value, CoreErr
         "lanes": context.lanes.iter().map(|lane| json!({ "name": lane.name, "status": lane.status.as_str() })).collect::<Vec<_>>(),
         "labels": context.labels.iter().map(|label| label.name.clone()).collect::<Vec<_>>(),
         "modules": context.modules.iter().map(|module| module.name.clone()).collect::<Vec<_>>(),
+        "cycles": context.cycles.iter().filter(|cycle| cycle.completed_at.is_none()).map(|cycle| cycle.name.clone()).collect::<Vec<_>>(),
     }))
 }
 
@@ -906,6 +1098,10 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let label_names = args.text("label").filter(|s| !s.is_empty()).map(|s| vec![s]).or_else(|| args.list("labels"));
     let label = label_names.filter(|names| !names.is_empty()).map(|names| context.label_ids(&names)).transpose()?;
     let module = args.text("module").filter(|s| !s.is_empty()).map(|s| context.module_id(&s)).transpose()?.flatten();
+    let cycle = match args.text("cycle").filter(|s| !s.trim().is_empty()) {
+        Some(name) => Some(context.cycle(&name, &today(args)?)?.id.clone()),
+        None => None,
+    };
     let agent = args.name("agent")?.map(|s| normalize_agent(&s)).transpose()?;
     let session = args
         .text("session")
@@ -918,6 +1114,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             && session.is_none_or(|session| task.agent_session == session)
     };
     let include_done = args.flag("include_done")
+        || cycle.is_some()
         || lanes.as_ref().is_some_and(|ids| {
             context.lanes.iter().any(|lane| ids.contains(&lane.id) && lane.status == TaskStatus::Done)
         });
@@ -939,6 +1136,7 @@ fn list_tasks(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         .filter(|task| lanes.as_ref().is_none_or(|ids| ids.contains(&task.lane_id)))
         .filter(|task| label.as_ref().is_none_or(|ids| ids.iter().all(|id| task.label_ids.contains(id))))
         .filter(|task| module.as_ref().is_none_or(|id| task.module_id.as_ref() == Some(id)))
+        .filter(|task| cycle.as_ref().is_none_or(|id| task.cycle_id.as_ref() == Some(id)))
         .filter(held)
         .map(|task| {
             let mut item = context.task_json(task, false);
@@ -1042,6 +1240,7 @@ struct PreparedTask {
     commit_id: Option<String>,
     commit_date: Option<String>,
     module_id: Option<String>,
+    cycle_id: Option<String>,
     labels: Option<Vec<String>>,
     top: bool,
 }
@@ -1055,6 +1254,10 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
     // Check everything before creating, so a bad label leaves no half-made task behind.
     let labels = args.list("labels").map(|names| context.label_ids(&names)).transpose()?;
     let module_id = args.text("module").map(|name| context.module_id(&name)).transpose()?.flatten();
+    let cycle_id = match args.text("cycle") {
+        Some(name) => context.cycle_id(&name, &today(args)?)?,
+        None => None,
+    };
     let priority = args.text("priority").map(|p| parse_priority(&p)).transpose()?;
     let kind = args.text("type").map(|k| parse_kind(&k)).transpose()?;
     let due_date = args.text("due").filter(|d| !d.trim().is_empty());
@@ -1079,6 +1282,7 @@ fn prepare_task(store: &ProjectStore, context: &Context, args: &Args) -> Result<
         commit_id,
         commit_date,
         module_id,
+        cycle_id,
         labels,
         top: args.flag("top"),
     })
@@ -1094,6 +1298,7 @@ fn execute_prepared_task(store: &ProjectStore, context: &Context, prepared: Prep
         commit_id: prepared.commit_id,
         commit_date: prepared.commit_date,
         module_id: prepared.module_id,
+        cycle_id: prepared.cycle_id,
         ..created.clone()
     };
     let mut task = if task != created { store.update_task(task)? } else { task };
@@ -1138,6 +1343,9 @@ fn update_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     }
     if let Some(module) = args.text("module") {
         task.module_id = context.module_id(&module)?;
+    }
+    if let Some(cycle) = args.text("cycle") {
+        task.cycle_id = context.cycle_id(&cycle, &today(args)?)?;
     }
     let mut labels = task.label_ids.clone();
     if let Some(names) = args.list("labels") {
@@ -1273,6 +1481,185 @@ fn create_module(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> 
     Ok(json!({ "id": module.id, "project": project.key, "name": module.name, "description": module.description }))
 }
 
+// MARK: Sprints (cycles)
+
+fn cycle_context(store: &ProjectStore, args: &Args) -> Result<(Context, String), CoreError> {
+    Ok((Context::load(store, project_by_key(store, &args.required("project")?)?)?, today(args)?))
+}
+
+fn cycle_answer(store: &ProjectStore, project: Project, cycle_id: &str, today: &str) -> Result<Value, CoreError> {
+    let context = Context::load(store, project)?;
+    let cycle =
+        context.cycles.iter().find(|cycle| cycle.id == cycle_id).ok_or_else(|| CoreError::not_found(cycle_id))?;
+    Ok(context.cycle_json(cycle, today, &store.tasks(context.project.id.clone())?))
+}
+
+fn list_cycles(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let tasks = store.tasks(context.project.id.clone())?;
+    let all = args.flag("include_completed");
+    Ok(json!(
+        context
+            .cycles
+            .iter()
+            .filter(|cycle| all || cycle.completed_at.is_none())
+            .map(|cycle| context.cycle_json(cycle, &today, &tasks))
+            .collect::<Vec<_>>()
+    ))
+}
+
+fn create_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let suggested = sprint::suggest(&context.cycles, &today)?;
+    let name = args.text("name").filter(|name| !name.trim().is_empty()).unwrap_or(suggested.name);
+    free_name(context.cycles.iter().map(|cycle| cycle.name.as_str()), &name, "Sprint", &context.project.key)?;
+    let start = args.text("start").filter(|date| !date.trim().is_empty());
+    let end = args.text("end").filter(|date| !date.trim().is_empty());
+    let (start, end) = match (start, end) {
+        (Some(start), Some(end)) => (start, end),
+        // A start alone keeps the default length.
+        (Some(start), None) => {
+            let end = sprint::date_text(sprint::day_number(start.trim())? + sprint::DEFAULT_SPRINT_DAYS - 1);
+            (start, end)
+        }
+        (None, Some(end)) => (suggested.start_date, end),
+        (None, None) => (suggested.start_date, suggested.end_date),
+    };
+    let goal = args.text("goal").unwrap_or_default();
+    let cycle = together(store, || {
+        let cycle = store.create_cycle(context.project.id.clone(), name, start.trim().into(), end.trim().into())?;
+        if goal.trim().is_empty() { Ok(cycle) } else { store.update_cycle(Cycle { goal, ..cycle }) }
+    })?;
+    cycle_answer(store, context.project, &cycle.id, &today)
+}
+
+fn update_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let cycle = context.cycle(&args.required("cycle")?, &today)?.clone();
+    let name = args.text("name").filter(|name| !name.trim().is_empty()).unwrap_or_else(|| cycle.name.clone());
+    let others = context.cycles.iter().filter(|other| other.id != cycle.id).map(|other| other.name.as_str());
+    free_name(others, &name, "Sprint", &context.project.key)?;
+    let edited = Cycle {
+        name,
+        start_date: args
+            .text("start")
+            .filter(|d| !d.trim().is_empty())
+            .map_or(cycle.start_date.clone(), |d| d.trim().into()),
+        end_date: args.text("end").filter(|d| !d.trim().is_empty()).map_or(cycle.end_date.clone(), |d| d.trim().into()),
+        goal: args.text("goal").unwrap_or_else(|| cycle.goal.clone()),
+        ..cycle
+    };
+    let saved = store.update_cycle(edited)?;
+    cycle_answer(store, context.project, &saved.id, &today)
+}
+
+fn start_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let wanted = args.text("cycle").filter(|name| !name.trim().is_empty());
+    let cycle = match wanted {
+        Some(name) => context.cycle(&name, &today)?,
+        // The running sprint, else the next planned one.
+        None => sprint::current(&context.cycles, &today)
+            .filter(|cycle| sprint::state(cycle, &today) != sprint::CycleState::Overdue)
+            .or_else(|| sprint::next_after(&context.cycles, None, &today))
+            .ok_or_else(|| {
+                CoreError::invalid(format!(
+                    "{} has no planned sprint. Add one with `openboard cycle-add {}`.",
+                    context.project.key, context.project.key
+                ))
+            })?,
+    };
+    let started = store.start_cycle(cycle.id.clone(), today.clone())?;
+    cycle_answer(store, context.project, &started.id, &today)
+}
+
+/// `cycle_report`: the report with names people see (`WEB-12`, sprint names) and rounded numbers.
+fn cycle_report(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let cycle =
+        context.cycle(&args.text("cycle").filter(|s| !s.trim().is_empty()).unwrap_or("current".into()), &today)?;
+    let report = store.cycle_report(cycle.id.clone(), today)?;
+    let round = |value: f64, places: i32| (value * 10f64.powi(places)).round() / 10f64.powi(places);
+    Ok(json!({
+        "name": report.cycle.name,
+        "project": context.project.key,
+        "start": report.cycle.start_date,
+        "end": report.cycle.end_date,
+        "goal": report.cycle.goal,
+        "state": report.state.as_str(),
+        "status": report.status.as_str(),
+        "summary": report.summary,
+        "today": report.today,
+        "days_total": report.days_total,
+        "days_elapsed": report.days_elapsed,
+        "days_left": report.days_left,
+        "scope": report.scope,
+        "done": report.done,
+        "remaining": report.scope - report.done,
+        "expected": round(report.expected, 1),
+        "velocity": report.velocity.map(|v| round(v, 2)),
+        "projected_done": report.projected_done.map(|p| round(p, 1)),
+        "shortfall": report.shortfall,
+        "projected_finish": report.projected_finish,
+        "burnup": report.days.iter().map(|day| json!({
+            "date": day.date, "scope": day.scope, "done": day.done, "ideal": round(day.ideal, 1),
+        })).collect::<Vec<_>>(),
+        "suggestions": report.suggestions.iter().map(|s| json!({
+            "kind": s.kind.as_str(), "task": s.task_key, "title": s.title, "reason": s.reason,
+        })).collect::<Vec<_>>(),
+    }))
+}
+
+/// `next`, `backlog` (or `none`), or a sprint's name.
+fn carry_from(context: &Context, to: &str, today: &str) -> Result<CycleCarry, CoreError> {
+    Ok(match to.trim().to_lowercase().as_str() {
+        "" | "next" => CycleCarry::Next,
+        "backlog" | "none" => CycleCarry::Backlog,
+        _ => CycleCarry::Cycle { id: context.cycle(to, today)?.id.clone() },
+    })
+}
+
+fn complete_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let cycle =
+        context.cycle(&args.text("cycle").filter(|s| !s.trim().is_empty()).unwrap_or("current".into()), &today)?;
+    let carry = carry_from(&context, &args.text("to").unwrap_or_default(), &today)?;
+    let completion = store.complete_cycle(cycle.id.clone(), carry, today.clone())?;
+    let mut value = cycle_answer(store, context.project.clone(), &completion.completed.id, &today)?;
+    value["moved_tasks"] = json!(completion.moved);
+    value["moved_to"] = match &completion.target {
+        Some(target) => json!(target.name),
+        None if completion.moved > 0 => json!("backlog"),
+        None => Value::Null,
+    };
+    Ok(value)
+}
+
+fn carry_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let from = context.cycle(&args.required("cycle")?, &today)?;
+    let to = match carry_from(&context, &args.required("to")?, &today)? {
+        CycleCarry::Backlog => None,
+        CycleCarry::Cycle { id } => Some(id),
+        CycleCarry::Next => Some(
+            sprint::next_after(&context.cycles, Some(from), &today)
+                .ok_or_else(|| CoreError::invalid(format!("No planned sprint after {}. Add one first.", from.name)))?
+                .id
+                .clone(),
+        ),
+    };
+    let target = to.as_ref().and_then(|id| context.cycles.iter().find(|cycle| &cycle.id == id)).map(|c| c.name.clone());
+    let moved = store.carry_unfinished(from.id.clone(), to)?;
+    Ok(json!({ "from": from.name, "to": target.unwrap_or_else(|| "backlog".into()), "moved_tasks": moved }))
+}
+
+fn delete_cycle(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
+    let (context, today) = cycle_context(store, args)?;
+    let cycle = context.cycle(&args.required("cycle")?, &today)?;
+    store.delete_cycle(cycle.id.clone())?;
+    Ok(json!({ "deleted": cycle.name, "project": context.project.key }))
+}
+
 fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     let single_project = projects_single(args);
     let projects = match args.text("project").filter(|text| !text.trim().is_empty()) {
@@ -1281,6 +1668,8 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
     };
     let label_filter = args.text("label").filter(|text| !text.trim().is_empty());
     let module_filter = args.text("module").filter(|text| !text.trim().is_empty());
+    let cycle_filter = args.text("cycle").filter(|text| !text.trim().is_empty());
+    let today = today(args)?;
 
     let priority_rank = |priority: Priority| match priority {
         Priority::Urgent => 0_u8,
@@ -1314,6 +1703,14 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
         if module_filter.is_some() && module_id.is_none() {
             continue;
         }
+        let cycle_id = match (&cycle_filter, single_project) {
+            (Some(name), true) => Some(context.cycle(name, &today)?.id.clone()),
+            (Some(name), false) => context.cycle(name, &today).ok().map(|cycle| cycle.id.clone()),
+            (None, _) => None,
+        };
+        if cycle_filter.is_some() && cycle_id.is_none() {
+            continue;
+        }
         let todo_lane_ids: Vec<&str> =
             context.lanes.iter().filter(|lane| lane.status == TaskStatus::Todo).map(|lane| lane.id.as_str()).collect();
         for task in store.tasks(context.project.id.clone())? {
@@ -1327,6 +1724,11 @@ fn next_task(store: &ProjectStore, args: &Args) -> Result<Value, CoreError> {
             }
             if let Some(ref id) = module_id
                 && task.module_id.as_ref() != Some(id)
+            {
+                continue;
+            }
+            if let Some(ref id) = cycle_id
+                && task.cycle_id.as_ref() != Some(id)
             {
                 continue;
             }
@@ -1719,6 +2121,9 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
                 "no_module" => {
                     options.insert("module".into(), json!(""));
                 }
+                "no_cycle" => {
+                    options.insert("cycle".into(), json!(""));
+                }
                 _ => {
                     let value = rest
                         .get(index + 1)
@@ -1877,6 +2282,69 @@ pub fn parse_command(args: &[String]) -> Result<Command, CoreError> {
             options.insert("project".into(), json!(positional[0]));
             options.insert("module".into(), json!(positional[1]));
             "update_module"
+        }
+        "cycles" => {
+            exactly(1, "cycles <PROJECT> [--all]")?;
+            options.insert("project".into(), json!(positional[0]));
+            if options.remove("all").is_some() {
+                options.insert("include_completed".into(), json!(true));
+            }
+            "list_cycles"
+        }
+        "cycle-add" => {
+            need(1, "cycle-add <PROJECT> [NAME] [--start YYYY-MM-DD] [--end YYYY-MM-DD] [--goal …]")?;
+            options.insert("project".into(), json!(positional[0]));
+            if positional.len() > 1 {
+                options.insert("name".into(), json!(positional[1..].join(" ")));
+            }
+            "create_cycle"
+        }
+        "cycle-edit" => {
+            exactly(2, "cycle-edit <PROJECT> <SPRINT> [--name …] [--start …] [--end …] [--goal …]")?;
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("cycle".into(), json!(positional[1]));
+            "update_cycle"
+        }
+        "cycle-report" => {
+            need(1, "cycle-report <PROJECT> [SPRINT] [--today YYYY-MM-DD]")?;
+            options.insert("project".into(), json!(positional[0]));
+            if positional.len() > 1 {
+                options.insert("cycle".into(), json!(positional[1..].join(" ")));
+            }
+            "cycle_report"
+        }
+        "cycle-start" | "cycle-complete" => {
+            need(
+                1,
+                &format!(
+                    "{command} <PROJECT> [SPRINT]{}",
+                    if command == "cycle-complete" { " [--to next|backlog|SPRINT]" } else { "" }
+                ),
+            )?;
+            options.insert("project".into(), json!(positional[0]));
+            if positional.len() > 1 {
+                options.insert("cycle".into(), json!(positional[1..].join(" ")));
+            }
+            if command == "cycle-start" { "start_cycle" } else { "complete_cycle" }
+        }
+        "cycle-carry" => {
+            exactly(3, "cycle-carry <PROJECT> <FROM SPRINT> <next|backlog|SPRINT>")?;
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("cycle".into(), json!(positional[1]));
+            options.insert("to".into(), json!(positional[2]));
+            "carry_cycle"
+        }
+        "cycle-delete" => {
+            exactly(2, "cycle-delete <PROJECT> <SPRINT> --yes")?;
+            if options.remove("yes").is_none() {
+                return Ok(Command::Refused(format!(
+                    "Deleting sprint {} can't be undone (its tasks stay, out of any sprint). Run `openboard cycle-delete {} \"{}\" --yes` to confirm.",
+                    positional[1], positional[0], positional[1]
+                )));
+            }
+            options.insert("project".into(), json!(positional[0]));
+            options.insert("cycle".into(), json!(positional[1]));
+            "delete_cycle"
         }
         "edit" => {
             need(1, "edit <ID> [--title …] [--notes …] [--append-notes …] [--status …] [--priority …] [--label …] …")?;
@@ -2760,6 +3228,83 @@ mod tests {
     }
 
     #[test]
+    fn sprints_are_planned_run_and_completed_from_the_command() {
+        let store = store();
+        let today = "2026-12-24"; // a Thursday
+        let cmd = |line: &str| -> Result<Value, CoreError> {
+            let Command::Tool(tool, mut args) = parse_command(&argv(line)).unwrap() else { panic!("{line}") };
+            args["today"] = json!(today);
+            call(&store, tool, &args)
+        };
+
+        // Defaults: Sprint 1, two weeks from next Monday.
+        let first = cmd("cycle-add|WEB|--goal|Ship the beta").unwrap();
+        assert_eq!(
+            (&first["name"], &first["start"], &first["end"], &first["state"], &first["goal"]),
+            (
+                &json!("Sprint 1"),
+                &json!("2026-12-28"),
+                &json!("2027-01-10"),
+                &json!("planned"),
+                &json!("Ship the beta")
+            )
+        );
+        let second = cmd("cycle-add|WEB").unwrap();
+        assert_eq!((&second["name"], &second["start"]), (&json!("Sprint 2"), &json!("2027-01-11")));
+        assert!(cmd("cycle-add|WEB|sprint 2").unwrap_err().to_string().contains("already exists"));
+        let custom = cmd("cycle-add|WEB|Polish|--start|2027-02-01").unwrap();
+        assert_eq!(custom["end"], "2027-02-14", "a start alone keeps two weeks");
+        assert!(cmd("cycle-add|WEB|Bad|--start|2027-03-10|--end|2027-03-01").is_err());
+
+        // Tasks join sprints by name, current, or next; unknown names list the real ones.
+        let task = cmd("add|WEB|Serve|drills|--cycle|current").unwrap();
+        assert_eq!(task["cycle"], "Sprint 1");
+        let missing = cmd("add|WEB|X|--cycle|Sprint 9").unwrap_err().to_string();
+        assert!(missing.contains("Sprints: Sprint 1, Sprint 2, Polish"), "{missing}");
+        cmd("add|WEB|Court|booking|--cycle|Sprint 1").unwrap();
+        cmd("add|WEB|Loose|end").unwrap();
+        let in_sprint = cmd("tasks|WEB|--cycle|Sprint 1").unwrap();
+        assert_eq!(in_sprint.as_array().unwrap().len(), 2);
+        assert_eq!(cmd("edit|WEB-3|--cycle|next").unwrap()["cycle"], "Sprint 2");
+        assert!(cmd("edit|WEB-3|--no-cycle").unwrap().get("cycle").is_none());
+
+        // Start pulls Sprint 1 to today; only one runs at a time.
+        let started = cmd("cycle-start|WEB").unwrap();
+        assert_eq!(
+            (&started["name"], &started["start"], &started["state"]),
+            (&json!("Sprint 1"), &json!(today), &json!("active"))
+        );
+        assert!(cmd("cycle-start|WEB|Sprint 2").unwrap_err().to_string().contains("Sprint 1 is running"));
+        let listed = cmd("cycles|WEB").unwrap();
+        assert_eq!(listed[0]["current"], true);
+        assert_eq!((&listed[0]["open_tasks"], &listed[0]["done_tasks"]), (&json!(2), &json!(0)));
+        assert_eq!(cmd("next|WEB|--cycle|current").unwrap()["cycle"], "Sprint 1");
+
+        // Finish one, complete the sprint: the other moves to Sprint 2.
+        cmd("done|WEB-2").unwrap();
+        let completed = cmd("cycle-complete|WEB").unwrap();
+        assert_eq!(
+            (&completed["state"], &completed["moved_tasks"], &completed["moved_to"]),
+            (&json!("completed"), &json!(1), &json!("Sprint 2"))
+        );
+        assert_eq!(cmd("show|WEB-1").unwrap()["cycle"], "Sprint 2");
+        assert_eq!(cmd("cycles|WEB").unwrap().as_array().unwrap().len(), 2, "completed sprints are hidden");
+        assert_eq!(cmd("cycles|WEB|--all").unwrap().as_array().unwrap().len(), 3);
+
+        // Carry without completing, edit, and delete (which needs --yes and isn't batched).
+        let carried = cmd("cycle-carry|WEB|Sprint 2|backlog").unwrap();
+        assert_eq!(carried, json!({ "from": "Sprint 2", "to": "backlog", "moved_tasks": 1 }));
+        let edited = cmd("cycle-edit|WEB|Polish|--name|Polish week|--goal|").unwrap();
+        assert_eq!((&edited["name"], &edited["goal"]), (&json!("Polish week"), &json!("")));
+        assert!(matches!(parse_command(&argv("cycle-delete|WEB|Polish week")).unwrap(), Command::Refused(_)));
+        assert_eq!(cmd("cycle-delete|WEB|Polish week|--yes").unwrap()["deleted"], "Polish week");
+        let batch =
+            run_batch(&store, &[json!({ "tool": "delete_cycle", "args": { "project": "WEB", "cycle": "Sprint 2" } })]);
+        assert!(batch.is_err());
+        assert_eq!(cmd("projects").unwrap()[0]["cycles"], json!(["Sprint 2"]));
+    }
+
+    #[test]
     fn mcp_lists_tools_and_answers_calls() {
         let store = store();
         let init = handle_mcp(&store, &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
@@ -2783,6 +3328,13 @@ mod tests {
                 "create_tasks",
                 "create_label",
                 "create_module",
+                "list_cycles",
+                "create_cycle",
+                "update_cycle",
+                "start_cycle",
+                "complete_cycle",
+                "carry_cycle",
+                "cycle_report",
                 "update_task",
                 "claim_task",
                 "release_task",

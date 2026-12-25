@@ -484,34 +484,24 @@ impl ProjectStore {
         start_date: String,
         end_date: String,
     ) -> Result<Cycle, CoreError> {
-        let name = required_text(&name, "Cycle name")?;
-        validate_cycle_dates(&start_date, &end_date)?;
         let connection = self.connection();
-        if !db::project_exists(&connection, &project_id)? {
-            return Err(CoreError::not_found(&project_id));
-        }
-        let cycle = Cycle {
-            id: db::new_id(),
-            sort_order: db::next_order(&connection, "cycle", &project_id)?,
-            project_id,
-            name,
-            start_date,
-            end_date,
-        };
-        db::upsert_cycle(&connection, &cycle)?;
-        Ok(cycle)
+        crate::sprint::insert_cycle(&connection, &project_id, crate::sprint::CycleDraft { name, start_date, end_date })
     }
 
-    /// Saves a cycle's name and dates.
+    /// Saves a cycle's name, dates, and goal. Completion changes only through `complete_cycle` and
+    /// `reopen_cycle`.
     pub fn update_cycle(&self, cycle: Cycle) -> Result<Cycle, CoreError> {
         let name = required_text(&cycle.name, "Cycle name")?;
         validate_cycle_dates(&cycle.start_date, &cycle.end_date)?;
         let connection = self.connection();
+        let saved = db::cycle(&connection, &cycle.id)?;
+        crate::sprint::check_free_name(&connection, &saved.project_id, &saved.id, &name)?;
         let updated = Cycle {
             name,
             start_date: cycle.start_date,
             end_date: cycle.end_date,
-            ..db::cycle(&connection, &cycle.id)?
+            goal: cycle.goal.trim().to_string(),
+            ..saved
         };
         db::upsert_cycle(&connection, &updated)?;
         Ok(updated)
@@ -1603,7 +1593,7 @@ fn record_text(
 
 /// Checks and saves the editable fields of `task` over `saved`, and records what changed. Without
 /// `update_commit` the stored commit link stays as it is.
-fn write_task_edit(
+pub(crate) fn write_task_edit(
     connection: &Connection,
     saved: &TaskItem,
     task: TaskItem,

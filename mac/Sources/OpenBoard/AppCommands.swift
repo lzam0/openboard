@@ -30,6 +30,15 @@ struct AppCommands: Commands {
         model?.spaceProject != nil
     }
 
+    /// The sprint the Sprint tab shows (or would show) in the open project.
+    private var shownSprint: Cycle? {
+        hasProject ? model?.shownSprint : nil
+    }
+
+    private var shownSprintState: CycleState? {
+        shownSprint.flatMap { model?.state(of: $0) }
+    }
+
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button("New Work Item…") { model?.beginNewTask() }
@@ -57,6 +66,15 @@ struct AppCommands: Commands {
             Button("New Module…") { withSpace { $0.newModule(in: $1) } }
                 .keyboardShortcut("m", modifiers: [.command, .control])
                 .disabled(!hasSpace)
+            Button("New Sprint…") { withSpace { $0.newSprint(in: $1) } }
+                .keyboardShortcut("s", modifiers: [.command, .control])
+                .disabled(!hasSpace)
+            Button("Start Sprint") { if let model, let sprint = shownSprint { model.startSprint(sprint) } }
+                .keyboardShortcut("b", modifiers: [.command, .control])
+                .disabled(shownSprintState != .planned)
+            Button("Complete Sprint…") { if let sprint = shownSprint { model?.cycleBeingCompleted = sprint } }
+                .keyboardShortcut("e", modifiers: [.command, .control])
+                .disabled(shownSprintState != .active && shownSprintState != .overdue)
             Button(focusedModule?.archived == true ? "Unarchive Module" : "Archive Module") {
                 if let focusedModule { model?.setModuleArchived(focusedModule, archived: !focusedModule.archived) }
             }

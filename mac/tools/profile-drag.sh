@@ -2,7 +2,7 @@
 # Build with ./build.sh first (test tools required). Uses only a fresh /tmp store.
 # Optional argument: a separate release .app, for before/after comparisons.
 set -euo pipefail
-app=${1:-"$HOME/Applications/OpenBoard.app"}
+app=${1:-"/Applications/OpenBoard.app"}
 output=$(mktemp -d /tmp/OpenBoard-profile.XXXXXX)
 print "Drag profile: $output"
 # Launch both baseline and candidate through LaunchServices so a direct executable launch

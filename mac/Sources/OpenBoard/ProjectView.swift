@@ -14,6 +14,7 @@ struct ProjectView: View {
                 switch model.projectTab {
                 case .overview: OverviewView(model: model, project: project)
                 case .workItems: WorkItemsView(model: model)
+                case .sprint: SprintView(model: model, project: project)
                 case .modules: ModulesView(model: model)
                 case .labels: LabelsView(model: model)
                 }
@@ -39,6 +40,8 @@ private struct ProjectHeader: View {
     /// How wide the board's actions are at each size, learned as they show. Building every size to see
     /// which fits (`ViewThatFits`) made switching projects stall: each has all its menus.
     @ViewState private var actionWidths: [BoardActionsSize: CGFloat] = [:]
+    /// Clears the traffic lights and the sidebar button while the sidebar is hidden.
+    @Environment(\.pageLeadingRoom) private var leadingRoom
     private static let spacing: CGFloat = 14
 
     /// The actions shrink first, so the tab's name and the chips only go once they are one menu.
@@ -70,6 +73,7 @@ private struct ProjectHeader: View {
         .onChange(of: layout) { actionWidths[.titles] = nil }
         .controlSize(.regular)
         .padding(.horizontal, 20)
+        .padding(.leading, leadingRoom)
         .padding(.vertical, 10)
     }
 
@@ -162,6 +166,8 @@ private struct TabActions: View {
             } else {
                 boardActions(hasTitles: size == .titles, hasFilterRow: size != .filterMenu)
             }
+        case .sprint:
+            SprintActions(model: model, project: project)
         case .modules:
             Button("New Module") { model.isCreatingModule = true }
                 .glassButton(prominent: true)

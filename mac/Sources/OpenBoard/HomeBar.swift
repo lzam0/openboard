@@ -57,6 +57,8 @@ struct HomeBar: View {
     @AppStorage(SettingKey.homeStyle) private var style: HomeStyle = .standard
     @AppStorage(SettingKey.homeShape) private var shape: HomeShape = .rounded
     @AppStorage(SettingKey.homeGroup) private var group: HomeGroup = .time
+    /// Clears the traffic lights and the sidebar button while the sidebar is hidden.
+    @Environment(\.pageLeadingRoom) private var leadingRoom
 
     var body: some View {
         HStack(spacing: 10) {
@@ -75,6 +77,8 @@ struct HomeBar: View {
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
                 }
             }
+            // Outside the scroll view, so the chips never scroll in under the corner controls.
+            .padding(.leading, leadingRoom)
             HStack(spacing: 10) {
                 if style == .day {
                     Picker("Group by", selection: $group) {

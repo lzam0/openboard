@@ -71,7 +71,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           VERSION="$version" mac/build.sh --dmg
           cp "dist/OpenBoard-$version.dmg" dist/OpenBoard.dmg
-          codesign -d -r- "$HOME/Applications/OpenBoard.app" 2>&1 | grep -q 'certificate leaf' \
+          codesign -d -r- /Applications/OpenBoard.app 2>&1 | grep -q 'certificate leaf' \
             || { echo "::error::The app is not signed with the release certificate."; exit 1; }
       - name: Publish the release
         env:

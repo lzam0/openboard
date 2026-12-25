@@ -45,6 +45,9 @@ struct HomeView: View {
 /// Across all projects: what is overdue, what is due this week, what is in progress, and each project's progress.
 private struct HomeCardsPage: View {
     let model: AppModel
+    /// Set while the sidebar is hidden: the greeting then moves down, clear of the traffic lights and the
+    /// sidebar button.
+    @Environment(\.pageLeadingRoom) private var leadingRoom
 
     private var open: [TaskItem] {
         model.tasks.filter { $0.status != .done }
@@ -100,6 +103,7 @@ private struct HomeCardsPage: View {
                 }
             }
             .padding(28)
+            .padding(.top, leadingRoom > 0 ? 24 : 0)
             .frame(maxWidth: 1100, alignment: .leading)
         }
     }

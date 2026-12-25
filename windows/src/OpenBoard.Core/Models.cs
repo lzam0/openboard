@@ -100,6 +100,8 @@ public sealed record Cycle
     public string StartDate { get; set; } = "";
     public string EndDate { get; set; } = "";
     public long SortOrder { get; set; }
+    public string Goal { get; set; } = "";
+    public long? CompletedAt { get; set; }
 }
 
 public sealed record Module

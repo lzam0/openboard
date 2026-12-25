@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 // Built by build.sh together with Sources/OpenBoard/AppIconArt.swift.
-// Usage: make_icon <style> <output.iconset> [light|dark]   the app icon set for one style and look
+// Usage: make_icon <style> <output.iconset> [light|dark] [prototype]   the app icon set for one style and
+//                                                     look (prototype adds the PROTOTYPE band)
 //        make_icon --gallery <output.png>      every style, light and dark, side by side
 //        make_icon --tiles <folder>            every style as <style>-light.png and <style>-dark.png tiles
 
@@ -10,18 +11,19 @@ import SwiftUI
 struct MakeIcon {
     static func main() throws {
         let arguments = CommandLine.arguments.dropFirst()
-        guard (2...3).contains(arguments.count), let first = arguments.first else {
-            fail("usage: make_icon <style> <output.iconset> [light|dark] | --gallery <output.png>")
+        guard (2...4).contains(arguments.count), let first = arguments.first else {
+            fail("usage: make_icon <style> <output.iconset> [light|dark] [prototype] | --gallery <output.png>")
         }
         let last = Array(arguments)[1]
-        let look = arguments.count == 3 ? AppIconLook(rawValue: Array(arguments)[2]) ?? .light : .light
+        let look = arguments.count >= 3 ? AppIconLook(rawValue: Array(arguments)[2]) ?? .light : .light
+        let isPrototype = arguments.count == 4 && Array(arguments)[3] == "prototype"
         try MainActor.assumeIsolated {
             if first == "--gallery" {
                 try writeGallery(to: URL(fileURLWithPath: last))
             } else if first == "--tiles" {
                 try writeTiles(to: URL(fileURLWithPath: last, isDirectory: true))
             } else if let style = AppIconStyle(rawValue: first) {
-                try writeIconSet(style, look: look, to: URL(fileURLWithPath: last, isDirectory: true))
+                try writeIconSet(style, look: look, isPrototype: isPrototype, to: URL(fileURLWithPath: last, isDirectory: true))
             } else {
                 fail("unknown style \(first); one of \(AppIconStyle.allCases.map(\.rawValue).joined(separator: ", "))")
             }
@@ -29,12 +31,12 @@ struct MakeIcon {
     }
 
     @MainActor
-    static func writeIconSet(_ style: AppIconStyle, look: AppIconLook, to folder: URL) throws {
+    static func writeIconSet(_ style: AppIconStyle, look: AppIconLook, isPrototype: Bool, to folder: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for points in [16, 32, 128, 256, 512] {
             for factor in [1, 2] {
                 let suffix = factor == 2 ? "@2x" : ""
-                try write(AppIconBundleArt(style: style, isDark: look.isDark), side: CGFloat(points * factor),
+                try write(AppIconBundleArt(style: style, isDark: look.isDark, isPrototype: isPrototype), side: CGFloat(points * factor),
                           to: folder.appending(path: "icon_\(points)x\(points)\(suffix).png"))
             }
         }

@@ -123,9 +123,13 @@ enum Launch {
         path.hasPrefix("/tmp/") || path.hasPrefix("/private/tmp/")
     }
 
+    /// A test build (`mac/build.sh --prototype`): its own name, bundle id, and icon band, and its own
+    /// data folder, so it never migrates or changes the data the installed app uses.
+    static let isPrototype = Bundle.main.object(forInfoDictionaryKey: "OBPrototype") as? Bool == true
+
     private static func defaultStorePath() -> String {
         URL.applicationSupportDirectory
-            .appending(path: "OpenBoard", directoryHint: .isDirectory)
+            .appending(path: isPrototype ? "OpenBoard Prototype" : "OpenBoard", directoryHint: .isDirectory)
             .appending(path: "OpenBoard.sqlite")
             .path(percentEncoded: false)
     }

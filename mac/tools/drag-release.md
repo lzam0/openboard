@@ -9,7 +9,7 @@ Run a build with `TEST_TOOLS` (plain `build.sh` includes them), then invoke its 
 ```sh
 APP_STORE="$(mktemp -d /tmp/openboard-drag-release.XXXXXX)/store.sqlite" \
 APP_SEED=1 APP_SNAPSHOT=/tmp/openboard-drag-release-shots \
-APP_DRAG_RELEASE_TEST=1 ~/Applications/OpenBoard.app/Contents/MacOS/OpenBoard
+APP_DRAG_RELEASE_TEST=1 /Applications/OpenBoard.app/Contents/MacOS/OpenBoard
 ```
 
 The focused runner emits `RELEASE` and `DROP` diagnostics and exits. It does not run the full snapshot suite or switch light/dark appearances. Never point it at personal data.

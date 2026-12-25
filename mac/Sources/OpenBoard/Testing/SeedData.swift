@@ -15,6 +15,8 @@ enum SeedData {
     }
 
     private struct Planning {
+        /// The sprint `inSprint` seeds join.
+        var sprint: Cycle?
         var modules: [String: Module] = [:]
     }
 
@@ -31,7 +33,14 @@ enum SeedData {
             "Bug": try store.createLabel(projectId: website.id, name: "Bug", color: "red"),
             "Content": try store.createLabel(projectId: website.id, name: "Content", color: "teal"),
         ]
-        let planning = Planning(modules: [
+        // Sprint 1 runs (it began four days ago), Sprint 2 follows it.
+        var sprint = try store.createCycle(projectId: website.id, name: "Sprint 1",
+                                           startDate: Day.string(daysFromToday: -4), endDate: Day.string(daysFromToday: 9))
+        sprint.goal = "Get the site ready to go public"
+        sprint = try store.updateCycle(cycle: sprint)
+        _ = try store.createCycle(projectId: website.id, name: "Sprint 2",
+                                  startDate: Day.string(daysFromToday: 10), endDate: Day.string(daysFromToday: 23))
+        let planning = Planning(sprint: sprint, modules: [
             "Launch": try store.createModule(projectId: website.id, name: "Launch",
                                              description: "Everything the site needs before it goes public."),
             "Portfolio": try store.createModule(projectId: website.id, name: "Portfolio",
@@ -119,6 +128,7 @@ enum SeedData {
                 task.notes = seed.notes
                 task.kind = seed.kind
                 task.moduleId = seed.module.flatMap { planning.modules[$0]?.id }
+                if seed.inSprint { task.cycleId = planning.sprint?.id }
                 _ = try store.updateTask(task: task)
                 let ids = seed.labels.compactMap { labels[$0]?.id }
                 if !ids.isEmpty {
