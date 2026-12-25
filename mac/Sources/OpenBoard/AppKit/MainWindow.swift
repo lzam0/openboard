@@ -3,24 +3,6 @@ import SwiftUI
 
 // The main window's AppKit side: its traffic lights, and its frame saved without Resume.
 
-/// Shows or hides the window's close, minimize, and zoom buttons.
-struct WindowControls: NSViewRepresentable {
-    let isHidden: Bool
-
-    func makeNSView(context: Context) -> NSView {
-        NSView()
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        let hidden = isHidden
-        DispatchQueue.main.async {
-            for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-                view.window?.standardWindowButton(kind)?.isHidden = hidden
-            }
-        }
-    }
-}
-
 /// Keeps the window out of macOS's Resume: AppKit would otherwise photograph the whole window after
 /// every state change to save with it (a 19 MB image plus a 19 MB copy each time, which left the app
 /// 40 to 80 MB heavier after a while). The window's frame is saved by name instead.
@@ -65,8 +47,11 @@ struct MainWindowSetup: NSViewRepresentable {
 /// sidebar's corner, on a capsule that `ContentView` draws under them (`FullScreenLights`).
 @MainActor
 final class TrafficLights {
-    /// The close button's center, from the window's top left.
-    static let center = CGPoint(x: 22, y: 24)
+    /// The close button's center, from the window's top left. Its line is the page header's middle (the
+    /// project's title and tab, with the default page frame), so the buttons read as part of that row.
+    static let center = CGPoint(x: 22, y: 32)
+    /// The buttons' center line in full screen, in AppKit's own bar that slides down with the menu bar.
+    static let fullScreenY = 24.0
     /// From one button's center to the next.
     static let spacing = 22.0
     /// The close button's center in full screen: further in, for the capsule around the buttons.
@@ -148,13 +133,14 @@ final class TrafficLights {
         }
         updateFullScreenLights(isFullScreen ? container : nil, in: window)
         let firstX = isFullScreen ? Self.fullScreenX : Self.center.x
+        let centerY = isFullScreen ? Self.fullScreenY : Self.center.y
         var isRefused = false
         for (index, kind) in Self.kinds.enumerated() {
             guard let button = window.standardWindowButton(kind) else { continue }
             let size = button.frame.size
             let origin = CGPoint(
                 x: firstX + Self.spacing * Double(index) - size.width / 2,
-                y: bar.isFlipped ? Self.center.y - size.height / 2 : bar.bounds.height - Self.center.y - size.height / 2
+                y: bar.isFlipped ? centerY - size.height / 2 : bar.bounds.height - centerY - size.height / 2
             )
             if button.frame.origin != origin { button.setFrameOrigin(origin) }
             if button.frame.origin != origin { isRefused = true }
@@ -178,7 +164,7 @@ final class TrafficLights {
         if let container, let barWindow = container.window, let content = container.superview {
             let frame = content.convert(container.frame, to: nil)
             if frame.minY < barWindow.frame.height / 2 {
-                y = window.frame.maxY - barWindow.frame.maxY + Self.center.y
+                y = window.frame.maxY - barWindow.frame.maxY + Self.fullScreenY
             }
         }
         guard y != fullScreenY else { return }

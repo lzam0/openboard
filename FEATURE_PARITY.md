@@ -55,7 +55,7 @@ Headline gaps:
 |---|---|---|---|
 | Single main window, custom chrome | ✅ hidden titlebar, traffic lights over sidebar | ✅ tall titlebar with menu bar and search button | ◐ hidden titlebar; only the sidebar top drags the window (own colored window-control dots, hidden with the sidebar) |
 | Sidebar resize by dragging its edge | ✅ 210–320pt, persisted | ✅ 210–320pt, persisted on release | ❌ fixed 240px minimum, no handle |
-| Hide/show sidebar | ✅ ⌘S, animated | ✅ title bar button or Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
+| Hide/show sidebar | ✅ ⌘S or the sidebar button beside the traffic lights (stays while hidden), animated | ✅ title bar button or Ctrl+S, animated | ✅ Ctrl+S, not animated; below 1100px it also hides while a task is open |
 | Peek sidebar from the left edge when hidden | ✅ 6pt strip, 350ms grace | ✅ 6pt strip, 350ms grace | ❌ |
 | Page frame (rounded card inset around the page) | ✅ width/corner/full-screen options | ✅ same options, Ctrl+Alt+F | ◐ fixed card (12px corners, 8px inset, none on the left beside the sidebar), always on; no options or shortcut |
 | Window size/position persisted | ✅ frame autosaved by name | ✅ bounds incl. maximized, 800×560 min | ◐ size and maximized state restored, placement left to the window manager |
@@ -309,7 +309,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 
 - **macOS:** Liquid Glass material system with macOS 15 fallback (`Theme.swift`); Dock icon
   restyled at runtime in the chosen style/look; traffic lights repositioned to toolbar
-  height and hidden with the sidebar; sidebar peek with 350ms grace; AppKit menus as
+  height, kept with the sidebar button while the sidebar is hidden; sidebar peek with 350ms grace; AppKit menus as
   fallback when SwiftUI sidebar context menus don't appear; Show in Finder for the data
   file, backups, and connector folders.
 - **Windows:** Mica backdrop with theme wash/gradient/grain layering; separate Settings

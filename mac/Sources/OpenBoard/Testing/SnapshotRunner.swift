@@ -859,10 +859,39 @@ enum SnapshotRunner {
         model.defaults.set("", forKey: SettingKey.foldedSidebarSections)
         NSApp.appearance = NSAppearance(named: .aqua)
         await checkArcLayout(model: model, window: window, output: output)
+        await checkHiddenSidebar(model: model, window: window, output: output)
         await checkAgentEdits(model: model)
         if let json = model.exportProjectJSON(first) {
             log("PROJECTMENU export one project -> \(json.components(separatedBy: "\"key\": ").count - 1) project key(s), \(json.count) bytes")
         }
+    }
+
+    /// With the sidebar hidden, the traffic lights and the sidebar button stay in the corner and the
+    /// page's top row moves in to clear them. Logs `WINDOW` and `SIDEBARBUTTON` lines.
+    private static func checkHiddenSidebar(model: AppModel, window: NSWindow, output: URL) async {
+        guard let first = model.projects.first else { return }
+        model.destination = .project(first.id)
+        model.projectTab = .workItems
+        model.selectedTaskID = nil
+        model.isSidebarVisible = false
+        for (page, destination) in [("board", Destination.project(first.id)), ("home", .home)] {
+            model.destination = destination
+            for (mode, appearance) in modes {
+                NSApp.appearance = NSAppearance(named: appearance)
+                try? await Task.sleep(for: .milliseconds(600))
+                capture(window, to: output.appending(path: "sidebar-hidden-\(page)-\(mode).png"))
+            }
+        }
+        NSApp.appearance = NSAppearance(named: .aqua)
+        logLights(window, "sidebar hidden")
+        if window.standardWindowButton(.closeButton)?.isHidden != false {
+            log("FAIL the traffic lights hid with the sidebar")
+        }
+        model.toggleSidebar()
+        try? await Task.sleep(for: .milliseconds(500))
+        log("SIDEBARBUTTON toggle -> sidebar visible \(model.isSidebarVisible)")
+        if !model.isSidebarVisible { log("FAIL the sidebar button didn't show the sidebar") }
+        model.destination = .project(first.id)
     }
 
     /// Commands in ⌘K, renaming a task on its card, emoji icons, glass cards, the sidebar on the right,
