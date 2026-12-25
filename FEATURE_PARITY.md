@@ -27,7 +27,7 @@ symbol decides it, so "❌ GUI · ✅ CLI" counts as ❌).
 
 | Platform | ✅ Full | ◐ Partial | ❌ Missing in GUI | Rows |
 |---|---|---|---|---|
-| macOS | 104 | 11 | 12 | 127 |
+| macOS | 104 | 12 | 11 | 127 |
 | Windows | 88 | 27 | 12 | 127 |
 | Linux | 41 | 52 | 34 | 127 |
 
@@ -44,9 +44,9 @@ Headline gaps:
 - **Linux** has a solid core GUI but the longest missing list (no full connector
   management, commits, menu bar, settings search, edit sheet). Its single binary delegates all arguments to the core CLI, so it is
   **CLI-complete** despite the GUI gaps.
-- **Sprints (cycles) are missing in all three GUIs** but are on the CLI/MCP (`cycles`,
-  `cycle-add/edit/start/complete/carry/delete`, `--cycle` on tasks); cycle data round-trips through
-  export/import/sync untouched. The sync feed (`changes`/`apply`/`batch`) is CLI-only on
+- **Sprints (cycles)** have a GUI only on macOS (the Sprint tab; no cycle pins yet). Windows and
+  Linux reach them through the CLI/MCP (`cycles`, `cycle-add/edit/start/complete/carry/delete`,
+  `--cycle` on tasks); cycle data round-trips through export/import/sync untouched. The sync feed (`changes`/`apply`/`batch`) is CLI-only on
   every platform, by design.
 
 ## 1. Window & navigation
@@ -155,7 +155,7 @@ Headline gaps:
 | Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
-| Cycles tab/page/picker/pins | ❌ `CLI` | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
+| Cycles tab/page/picker/pins | ◐ Sprint tab: picker, board of the sprint's items, New/Edit/Start/Complete/Reopen/Delete (⌃⌘S, ⌃⌘B, ⌃⌘E), carry sheet on Complete, Sprint field in the task panel and work item sheet; no cycle pins or ⌘K sprint commands | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
 
 ## 7. Search & command palette (⌘K / Ctrl+K)
 
@@ -247,8 +247,8 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   On the CLI (`cycles`, `cycle-add`, `cycle-edit`, `cycle-start`, `cycle-complete`, `cycle-carry`,
   `cycle-delete --yes`, `--cycle` / `--no-cycle` on `add`, `edit`, `tasks`, `next`) and MCP
   (`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`; no
-  delete). No GUI calls them yet; the FFI dispatch has only the original four (Windows wraps them,
-  unused). Task `cycle_id` and cycle pins are stored; cycle writes enter the change feed,
+  delete). The macOS Sprint tab calls them through UniFFI (plus `next_cycle`); the FFI dispatch
+  has only the original four (Windows wraps them, unused). Task `cycle_id` and cycle pins are stored; cycle writes enter the change feed,
   round-trip through export/import/apply, and `e<seq>` changes can be restored. Search matches a
   task's sprint name.
 - **Sync feed:** `changes` (with `--follow`, `--connector`), `apply`, hybrid clocks and
@@ -264,7 +264,7 @@ binary on all three platforms, and the GUIs above simply don't expose them.
   is shown at install time but explicitly unenforced, and `set_project_repository` maps to
   no permission (connectors can never call it).
 - **Store methods present on bridges but unused by GUIs** (non-test call sites):
-  - all three: the cycle methods; `search_tasks` (tasks-only search); `create_project` (GUIs use
+  - Windows and Linux: the cycle methods. All three: `search_tasks` (tasks-only search); `create_project` (GUIs use
     `create_project_from`; macOS calls it only in seed data).
   - macOS: `set_outside_state`, `disconnect_task`, `outside_link`,
     `connector_state`, `set_connector_state`; `connect_task` only in connector checks.

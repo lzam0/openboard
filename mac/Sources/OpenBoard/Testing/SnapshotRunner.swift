@@ -74,6 +74,8 @@ enum SnapshotRunner {
                 SnapshotPage(name: "kanban-dragging", destination: destination, dragsTask: true),
                 SnapshotPage(name: "kanban-filtered", destination: destination, priorities: [.urgent, .high]),
                 SnapshotPage(name: "list", destination: destination, layout: .list),
+                SnapshotPage(name: "sprint", destination: destination, tab: .sprint),
+                SnapshotPage(name: "sprint-inspector", destination: destination, tab: .sprint, selectsTask: true),
                 SnapshotPage(name: "labels", destination: destination, tab: .labels),
                 SnapshotPage(name: "modules", destination: destination, tab: .modules),
                 SnapshotPage(name: "search", destination: destination, searches: true),
@@ -126,6 +128,7 @@ enum SnapshotRunner {
         await checkSavedLongNotes(model: model, window: window)
         await checkPanelNotesFill(model: model, window: window, output: output)
         await checkItemLinks(model: model, window: window, output: output)
+        await checkSprints(model: model, window: window, output: output)
 
         await setUpConnectors(model: model, window: window, output: output)
         if let project = model.projects.first {
@@ -194,6 +197,7 @@ enum SnapshotRunner {
             SnapshotPage(name: "overview", destination: destination, tab: .overview),
             SnapshotPage(name: "kanban-inspector", destination: destination, selectsTask: true),
             SnapshotPage(name: "list", destination: destination, layout: .list),
+            SnapshotPage(name: "sprint", destination: destination, tab: .sprint),
             SnapshotPage(name: "labels", destination: destination, tab: .labels),
             SnapshotPage(name: "modules", destination: destination, tab: .modules),
             SnapshotPage(name: "search", destination: destination, searches: true),

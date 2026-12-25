@@ -8,7 +8,7 @@ enum Destination: Hashable {
 }
 
 enum ProjectTab: String, CaseIterable, Identifiable {
-    case overview, workItems, modules, labels
+    case overview, workItems, sprint, modules, labels
 
     var id: Self { self }
 
@@ -16,6 +16,7 @@ enum ProjectTab: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "Overview"
         case .workItems: "Board"
+        case .sprint: "Sprint"
         case .modules: "Modules"
         case .labels: "Labels"
         }
@@ -58,6 +59,7 @@ struct TaskDraft: Identifiable {
     var commitID: String?
     var commitDate: String?
     var moduleID: String?
+    var cycleID: String?
     /// The work item being edited; `nil` for a new one.
     var editingTaskID: String?
     /// The work item as it was when the sheet opened, so saving changes only what the sheet changed.
@@ -69,7 +71,7 @@ extension TaskDraft {
         self.init(
             projectID: task.projectId, laneID: task.laneId, title: task.title, notes: task.notes, kind: task.kind,
             priority: task.priority, labelIDs: Set(task.labelIds), dueDate: task.dueDate, commitID: task.commitId, commitDate: task.commitDate,
-            moduleID: task.moduleId, editingTaskID: task.id, base: task
+            moduleID: task.moduleId, cycleID: task.cycleId, editingTaskID: task.id, base: task
         )
     }
 }
@@ -94,6 +96,10 @@ final class AppModel {
     private(set) var lanes: [Lane] = []
     private(set) var labels: [TaskLabel] = []
     private(set) var modules: [Module] = []
+    /// Sprints (cycles) of the selected project, by start date.
+    private(set) var cycles: [Cycle] = []
+    /// The sprint to show first: the running one, else the overdue one, else the next planned one.
+    private(set) var currentCycleID: String?
     /// Tasks of the selected project, or of every active project on Home.
     private(set) var tasks: [TaskItem] = []
     private var tasksByLane: [String: [TaskItem]] = [:]
@@ -115,6 +121,7 @@ final class AppModel {
             selectedTaskID = nil
             addingTaskInLaneID = nil
             clearFilters()
+            sprintCycleID = nil
             if case .project(let id) = destination {
                 defaults.set(id, forKey: SettingKey.lastProjectID)
                 lastSpaceID = id
@@ -148,6 +155,8 @@ final class AppModel {
     var labelFilter: Set<String> = []
     var kindFilter: Set<TaskKind> = []
     var moduleFilter: String?
+    /// The sprint the Sprint tab shows, picked by hand; `nil` shows the current one.
+    var sprintCycleID: String?
 
     var isSidebarVisible = true
     var isFullScreen = false
@@ -226,6 +235,17 @@ final class AppModel {
     }
     var isCreatingModule = false {
         didSet { if isCreatingModule { opened(.newModule) } }
+    }
+    /// A sprint being created or edited (`AppModel+Cycles.swift`).
+    var cycleEdit: CycleEdit? {
+        didSet { if cycleEdit != nil { opened(.cycleEditor) } }
+    }
+    /// The sprint whose Complete Sprint sheet is open.
+    var cycleBeingCompleted: Cycle? {
+        didSet { if cycleBeingCompleted != nil { opened(.cycleCompletion) } }
+    }
+    var cyclePendingDeletion: Cycle? {
+        didSet { if cyclePendingDeletion != nil { opened(.cycleDeletion) } }
     }
     var errorMessage: String?
 
@@ -452,17 +472,22 @@ final class AppModel {
             lanes = attempt { try store.lanes(projectId: id) } ?? []
             labels = attempt { try store.labels(projectId: id) } ?? []
             modules = attempt { try store.modules(projectId: id) } ?? []
+            cycles = attempt { try store.cycles(projectId: id) } ?? []
+            currentCycleID = (attempt { try store.currentCycle(projectId: id, today: Day.today) } ?? nil)?.id
             tasks = attempt { try store.tasks(projectId: id) } ?? []
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: id) } ?? [])
         case .home, nil:
             lanes = []
             labels = []
             modules = []
+            cycles = []
+            currentCycleID = nil
             tasks = projects.flatMap { project in attempt { try store.tasks(projectId: project.id) } ?? [] }
             blockedTaskIDs = Set(attempt { try store.blockedTaskIds(projectId: nil) } ?? [])
         }
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
+        if let sprintCycleID, !cycles.contains(where: { $0.id == sprintCycleID }) { self.sprintCycleID = nil }
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil
@@ -495,6 +520,8 @@ final class AppModel {
         if !labelFilter.isEmpty, labelFilter.isDisjoint(with: task.labelIds) { return false }
         if !kindFilter.isEmpty, !kindFilter.contains(task.kind) { return false }
         if let moduleFilter, task.moduleId != moduleFilter { return false }
+        // The Sprint tab's board holds the shown sprint's work items only.
+        if projectTab == .sprint, task.cycleId == nil || task.cycleId != shownSprintID { return false }
         return true
     }
 
@@ -588,7 +615,7 @@ final class AppModel {
     enum Presentation {
         case commit, search, newTask, addLink, themeEditor, iconEditor, manageProjects, archive, projectSettings
         case projectDeletion, laneRename, laneDeletion, taskDeletion, moduleEditor, newModule, projectList
-        case connectorQuestion
+        case connectorQuestion, cycleEditor, cycleCompletion, cycleDeletion
     }
 
     @ObservationIgnored private var isClosingPresentations = false
@@ -616,6 +643,9 @@ final class AppModel {
         if kept != .newModule { isCreatingModule = false }
         if kept != .projectList { isShowingProjectList = false }
         if kept != .connectorQuestion { connectorAsking = nil }
+        if kept != .cycleEditor { cycleEdit = nil }
+        if kept != .cycleCompletion { cycleBeingCompleted = nil }
+        if kept != .cycleDeletion { cyclePendingDeletion = nil }
     }
 
     /// Something is open over the window (a sheet, a prompt, search), so a question waits its turn
@@ -626,6 +656,7 @@ final class AppModel {
             || projectPendingDeletion != nil || laneBeingRenamed != nil || lanePendingDeletion != nil
             || taskPendingDeletion != nil || moduleBeingEdited != nil || isCreatingModule || isShowingProjectList
             || connectorAsking != nil || errorMessage != nil
+            || cycleEdit != nil || cycleBeingCompleted != nil || cyclePendingDeletion != nil
     }
 
     /// Runs a store call. A failure is shown to the user (`errorMessage`) and returns nil, so callers

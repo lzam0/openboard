@@ -86,6 +86,14 @@ impl ProjectStore {
         Ok(current(&db::cycles(&self.connection(), Some(&project_id))?, &today).cloned())
     }
 
+    /// The first planned sprint after this one: where Complete Sprint sends unfinished work by default.
+    pub fn next_cycle(&self, id: String, today: String) -> Result<Option<Cycle>, CoreError> {
+        validate_date(&today)?;
+        let connection = self.connection();
+        let cycle = db::cycle(&connection, &id)?;
+        Ok(next_after(&db::cycles(&connection, Some(&cycle.project_id))?, Some(&cycle), &today).cloned())
+    }
+
     /// The name and dates a new sprint gets unless told otherwise: "Sprint N", two weeks, starting on
     /// the Monday on or after today, or the day after the last sprint ends if that is later.
     pub fn suggest_cycle(&self, project_id: String, today: String) -> Result<CycleDraft, CoreError> {
@@ -202,6 +210,7 @@ pub(crate) fn insert_cycle(connection: &Connection, project_id: &str, draft: Cyc
     if !db::project_exists(connection, project_id)? {
         return Err(CoreError::not_found(project_id));
     }
+    check_free_name(connection, project_id, "", &name)?;
     let cycle = Cycle {
         id: db::new_id(),
         sort_order: db::next_order(connection, "cycle", project_id)?,
@@ -214,6 +223,22 @@ pub(crate) fn insert_cycle(connection: &Connection, project_id: &str, draft: Cyc
     };
     db::upsert_cycle(connection, &cycle)?;
     Ok(cycle)
+}
+
+/// Sprint names are unique in a project, ignoring case, so `--cycle "Sprint 2"` names one sprint.
+pub(crate) fn check_free_name(
+    connection: &Connection,
+    project_id: &str,
+    id: &str,
+    name: &str,
+) -> Result<(), CoreError> {
+    let taken = db::cycles(connection, Some(project_id))?
+        .into_iter()
+        .any(|cycle| cycle.id != id && cycle.name.eq_ignore_ascii_case(name.trim()));
+    if taken {
+        return Err(CoreError::invalid(format!("Sprint '{}' already exists in this project.", name.trim())));
+    }
+    Ok(())
 }
 
 fn carry_target(connection: &Connection, from: &Cycle, id: &str) -> Result<Cycle, CoreError> {
@@ -440,6 +465,8 @@ mod tests {
         let one = store
             .create_cycle(project.id.clone(), "Sprint 1".into(), "2026-12-14".into(), "2026-12-27".into())
             .unwrap();
+        let clash = store.create_cycle(project.id.clone(), "sprint 1".into(), "2027-01-11".into(), "2027-01-24".into());
+        assert!(clash.unwrap_err().to_string().contains("already exists"));
         let open = task_in(&store, &todo, "Serve drills", &one);
         let finished = task_in(&store, &todo, "Court booking", &one);
         store.move_task(finished.id.clone(), done_lane.id.clone(), 0).unwrap();
@@ -455,6 +482,9 @@ mod tests {
             (next.name.as_str(), next.start_date.as_str(), next.end_date.as_str()),
             ("Sprint 2", "2026-12-28", "2027-01-10")
         );
+        assert_eq!(store.next_cycle(one.id.clone(), "2026-12-27".into()).unwrap(), Some(next.clone()));
+        let renamed = store.update_cycle(Cycle { name: "SPRINT 1".into(), ..next.clone() });
+        assert!(renamed.unwrap_err().to_string().contains("already exists"), "renames can't clash either");
         let tasks = store.tasks(project.id.clone()).unwrap();
         let cycle_of = |id: &str| tasks.iter().find(|task| task.id == id).unwrap().cycle_id.clone();
         assert_eq!(cycle_of(&open.id), Some(next.id.clone()));

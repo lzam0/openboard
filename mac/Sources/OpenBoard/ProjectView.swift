@@ -14,6 +14,7 @@ struct ProjectView: View {
                 switch model.projectTab {
                 case .overview: OverviewView(model: model, project: project)
                 case .workItems: WorkItemsView(model: model)
+                case .sprint: SprintView(model: model, project: project)
                 case .modules: ModulesView(model: model)
                 case .labels: LabelsView(model: model)
                 }
@@ -165,6 +166,8 @@ private struct TabActions: View {
             } else {
                 boardActions(hasTitles: size == .titles, hasFilterRow: size != .filterMenu)
             }
+        case .sprint:
+            SprintActions(model: model, project: project)
         case .modules:
             Button("New Module") { model.isCreatingModule = true }
                 .glassButton(prominent: true)

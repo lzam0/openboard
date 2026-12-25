@@ -467,6 +467,21 @@ private struct PlanningEditors: ViewModifier {
             .sheet(item: $model.moduleBeingEdited) { module in
                 ModuleEditor(model: model, module: module, isNew: false)
             }
+            .sheet(item: $model.cycleEdit) { edit in
+                CycleEditor(model: model, edit: edit)
+            }
+            .sheet(item: $model.cycleBeingCompleted) { sprint in
+                CompleteCycleSheet(model: model, sprint: sprint)
+            }
+            .confirmationDialog(
+                "Delete “\(model.cyclePendingDeletion?.name ?? "")”?",
+                isPresented: isPresent(model, \.cyclePendingDeletion),
+                presenting: model.cyclePendingDeletion
+            ) { sprint in
+                Button("Delete Sprint", role: .destructive) { model.deleteSprint(sprint) }
+            } message: { _ in
+                Text("Its work items stay, out of any sprint. You can’t undo this.")
+            }
     }
 }
 

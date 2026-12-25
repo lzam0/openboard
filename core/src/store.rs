@@ -494,12 +494,14 @@ impl ProjectStore {
         let name = required_text(&cycle.name, "Cycle name")?;
         validate_cycle_dates(&cycle.start_date, &cycle.end_date)?;
         let connection = self.connection();
+        let saved = db::cycle(&connection, &cycle.id)?;
+        crate::sprint::check_free_name(&connection, &saved.project_id, &saved.id, &name)?;
         let updated = Cycle {
             name,
             start_date: cycle.start_date,
             end_date: cycle.end_date,
             goal: cycle.goal.trim().to_string(),
-            ..db::cycle(&connection, &cycle.id)?
+            ..saved
         };
         db::upsert_cycle(&connection, &updated)?;
         Ok(updated)

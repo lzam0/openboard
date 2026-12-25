@@ -342,6 +342,7 @@ extension ProjectTab {
         switch self {
         case .overview: "square.grid.2x2"
         case .workItems: "square.stack.3d.up"
+        case .sprint: "flag.checkered"
         case .labels: "tag"
         case .modules: "shippingbox"
         }
