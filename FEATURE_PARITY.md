@@ -155,7 +155,7 @@ Headline gaps:
 | Labels tab + management (add/rename/recolor/delete) | ✅ managed in Project Settings; tab is display + "View on Board" | ✅ managed in Project Settings; tab adds progress bars | ✅ managed on Labels page |
 | Pin task/module to sidebar + reorder pins | ✅ drag reorder | ✅ native drag + Move up/down | ◐ Move up/down via context menu only |
 | Foldable sidebar sections (Pinned/Modules/Labels) | ✅ remembered globally by name | ✅ remembered globally by key | ❌ sections always expanded |
-| Cycles tab/page/picker/pins | ◐ Sprint tab: picker, board of the sprint's items, New/Edit/Start/Complete/Reopen/Delete (⌃⌘S, ⌃⌘B, ⌃⌘E), carry sheet on Complete, Sprint field in the task panel and work item sheet; no cycle pins or ⌘K sprint commands | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
+| Cycles tab/page/picker/pins | ◐ Sprint tab: picker, board of the sprint's items, New/Edit/Start/Complete/Reopen/Delete (⌃⌘S, ⌃⌘B, ⌃⌘E), carry sheet on Complete, Sprint field in the task panel and work item sheet, schedule strip (burn-up, behind/on track/ahead, projected finish, suggestions with Move); no cycle pins or ⌘K sprint commands | ❌ `CLI` | ❌ `CLI` (sprint commands and MCP tools; see Appendix A) |
 
 ## 7. Search & command palette (⌘K / Ctrl+K)
 
@@ -243,10 +243,11 @@ binary on all three platforms, and the GUIs above simply don't expose them.
 
 - **Cycles (sprints):** store CRUD plus `start_cycle`, `complete_cycle` (carrying unfinished
   tasks to the next sprint, another, or out of every sprint), `reopen_cycle`, `carry_unfinished`,
-  `current_cycle`, `suggest_cycle` (two weeks from a Monday), and a goal (`core/src/sprint.rs`).
+  `current_cycle`, `suggest_cycle` (two weeks from a Monday), a goal (`core/src/sprint.rs`), and
+  `cycle_report` (burn-up by task count, status, forecast, suggestions; `core/src/sprint_report.rs`).
   On the CLI (`cycles`, `cycle-add`, `cycle-edit`, `cycle-start`, `cycle-complete`, `cycle-carry`,
-  `cycle-delete --yes`, `--cycle` / `--no-cycle` on `add`, `edit`, `tasks`, `next`) and MCP
-  (`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`; no
+  `cycle-delete --yes`, `cycle-report`, `--cycle` / `--no-cycle` on `add`, `edit`, `tasks`, `next`) and MCP
+  (`list_cycles`, `create_cycle`, `update_cycle`, `start_cycle`, `complete_cycle`, `carry_cycle`, `cycle_report`; no
   delete). The macOS Sprint tab calls them through UniFFI (plus `next_cycle`); the FFI dispatch
   has only the original four (Windows wraps them, unused). Task `cycle_id` and cycle pins are stored; cycle writes enter the change feed,
   round-trip through export/import/apply, and `e<seq>` changes can be restored. Search matches a

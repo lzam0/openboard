@@ -12,6 +12,9 @@ struct SprintView: View {
         if let sprint = model.shownSprint {
             VStack(spacing: 0) {
                 SprintSummary(model: model, sprint: sprint)
+                if let report = model.sprintReport, report.cycle.id == sprint.id, report.scope > 0 {
+                    SprintSchedule(model: model, report: report)
+                }
                 Divider()
                 WorkItemsView(model: model)
             }
@@ -184,7 +187,7 @@ enum SprintDates {
         }
     }
 
-    private static func short(_ day: String) -> String {
+    static func short(_ day: String) -> String {
         guard let date = Day.date(from: day) else { return day }
         return date.formatted(.dateTime.month(.abbreviated).day())
     }

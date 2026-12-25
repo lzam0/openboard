@@ -19,6 +19,10 @@ extension SnapshotRunner {
         check(sprint.name == "Sprint 1" && model.state(of: sprint) == .active,
               "SPRINT shows \(sprint.name) (\(model.state(of: sprint).title)) first")
 
+        let report = model.sprintReport
+        check(report?.cycle.id == sprint.id && report?.scope == UInt32(model.tasks(inSprint: sprint).count),
+              "SPRINT report for \(report?.cycle.name ?? "-"): \(report?.summary ?? "none")")
+
         let inSprint = model.tasks(inSprint: sprint).map(\.id).sorted()
         let onBoard = model.tasks.filter(model.matchesFilters).map(\.id).sorted()
         check(!inSprint.isEmpty && onBoard == inSprint,

@@ -118,6 +118,27 @@ extension AppModel {
     func sprint(after cycle: Cycle) -> Cycle? {
         attempt { try store.nextCycle(id: cycle.id, today: Day.today) } ?? nil
     }
+
+    /// Moves work items out of `cycle` into the next planned sprint, made with the default dates when
+    /// there is none: what the report's Move suggestions offer. Returns the sprint they went to.
+    @discardableResult
+    func moveToNextSprint(_ taskIDs: [String], from cycle: Cycle) -> Cycle? {
+        let target = sprint(after: cycle) ?? attempt {
+            let draft = try store.suggestCycle(projectId: cycle.projectId, today: Day.today)
+            return try store.createCycle(
+                projectId: cycle.projectId, name: draft.name, startDate: draft.startDate, endDate: draft.endDate
+            )
+        }
+        guard let target else { return nil }
+        for id in taskIDs {
+            guard let task = tasks.first(where: { $0.id == id }), task.cycleId == cycle.id else { continue }
+            var moved = task
+            moved.cycleId = target.id
+            save(moved, from: task)
+        }
+        reloadTasks()
+        return target
+    }
 }
 
 extension CycleState {

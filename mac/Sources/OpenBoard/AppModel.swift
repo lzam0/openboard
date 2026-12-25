@@ -100,6 +100,8 @@ final class AppModel {
     private(set) var cycles: [Cycle] = []
     /// The sprint to show first: the running one, else the overdue one, else the next planned one.
     private(set) var currentCycleID: String?
+    /// How the shown sprint is going (`cycle_report`), kept from the last reload.
+    private(set) var sprintReport: CycleReport?
     /// Tasks of the selected project, or of every active project on Home.
     private(set) var tasks: [TaskItem] = []
     private var tasksByLane: [String: [TaskItem]] = [:]
@@ -156,7 +158,9 @@ final class AppModel {
     var kindFilter: Set<TaskKind> = []
     var moduleFilter: String?
     /// The sprint the Sprint tab shows, picked by hand; `nil` shows the current one.
-    var sprintCycleID: String?
+    var sprintCycleID: String? {
+        didSet { if sprintCycleID != oldValue { refreshSprintReport() } }
+    }
 
     var isSidebarVisible = true
     var isFullScreen = false
@@ -464,6 +468,12 @@ final class AppModel {
         reloadTasks()
     }
 
+    /// Reads the shown sprint's report again: after a reload or when another sprint is picked.
+    func refreshSprintReport() {
+        let id = sprintCycleID ?? currentCycleID
+        sprintReport = id.flatMap { id in attempt { try store.cycleReport(id: id, today: Day.today) } }
+    }
+
     func reloadTasks() {
         taskRevision &+= 1
         storeRevision &+= 1
@@ -488,6 +498,7 @@ final class AppModel {
         labelFilter = labelFilter.filter { id in labels.contains { $0.id == id } }
         if let moduleFilter, !modules.contains(where: { $0.id == moduleFilter }) { self.moduleFilter = nil }
         if let sprintCycleID, !cycles.contains(where: { $0.id == sprintCycleID }) { self.sprintCycleID = nil }
+        refreshSprintReport()
         tasksByLane = Dictionary(grouping: tasks, by: \.laneId)
         if let selectedTaskID, !tasks.contains(where: { $0.id == selectedTaskID }) {
             self.selectedTaskID = nil

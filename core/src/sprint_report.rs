@@ -116,7 +116,7 @@ pub struct CycleReport {
     pub expected: f64,
     /// Tasks finished per day; empty while there's too little to go on.
     pub velocity: Option<f64>,
-    /// `done` plus the pace over the days left.
+    /// `done` plus the pace over the days left, today included.
     pub projected_done: Option<f64>,
     /// Tasks the forecast leaves unfinished at the end.
     pub shortfall: u32,
@@ -238,7 +238,9 @@ pub(crate) fn report(connection: &Connection, id: &str, today: &str) -> Result<C
         }
     };
     let remaining = scope - done;
-    let projected_done = velocity.map(|v| (f64::from(done) + v * days_left as f64).min(f64::from(scope)));
+    // Today is still a working day, as it is for the projected finish.
+    let working_days = if state == CycleState::Active { days_left + 1 } else { 0 };
+    let projected_done = velocity.map(|v| (f64::from(done) + v * working_days as f64).min(f64::from(scope)));
     let shortfall = match state {
         CycleState::Overdue => remaining,
         CycleState::Active => projected_done.map_or(0, |p| (f64::from(scope) - p - 1e-9).ceil().max(0.0) as u32),
@@ -623,7 +625,7 @@ mod tests {
         assert_eq!(report.status, ScheduleStatus::Behind);
         let velocity = report.velocity.unwrap();
         assert!((velocity - 3.0 / 7.0).abs() < 1e-9, "{velocity}");
-        assert_eq!(report.shortfall, 5, "3 done + 3 more at this pace leaves 5 of 11");
+        assert_eq!(report.shortfall, 5, "3 done + 3.4 more at this pace leaves 5 of 11");
         assert_eq!(report.projected_finish.as_deref(), Some("2027-01-28"));
         assert_eq!(report.summary, "Behind by 3 · projected to finish 2027-01-28 · 5 short at the end · 5 to move");
 
